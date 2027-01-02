@@ -80,6 +80,7 @@ function view(repos: Repo[], selected: string[] = [A], runs: Run[] = [], highlig
     repos
       .filter((r) => selected.includes(r.slug))
       .flatMap((r) => (r.milestones ?? []).map((m) => ({ repo: r.slug, number: m.number }))),
+    repos.map((r) => r.slug),
   )
   return render(
     <QueryClientProvider client={newQueryClient()}>

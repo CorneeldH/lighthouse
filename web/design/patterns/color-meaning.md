@@ -19,7 +19,10 @@ data series, or nothing: surface, ink and outline.
   (UI-03). Light and dark stay equal that way, and the page stays calm.
 
 **Data colours** (`--data-1` … `--data-8`) are for series in charts and bars only, each with its
-name next to it as the legend (UI-21). They never colour a button, a panel or a label.
+name next to it as the legend (UI-21). They never colour a button, a panel or a label. The
+exception in form is *Priorities*: a milestone takes `--ms-<family>-<tint>`, the family from its
+repo's place in the served repos and the tint from its milestone number, so it keeps its colour;
+this colour says nothing about priority.
 
 **When a state is not in the table below**, use the fallback rule in
 [`DESIGN.md`](../../DESIGN.md#the-six-meanings): a count or a label without a call is `neutral`; a
@@ -45,14 +48,14 @@ Binding for the migration of the existing UI.
 | version pill in `Header.tsx` | yellow on navy | `neutral` |
 | `ThemeToggle.tsx` | white on navy | `on-surface` on the new header |
 | links (`LINK_CLASS`), the `--link` role | blue | text ink, always underlined; inside a panel with a meaning (`data-panel-role`) the `-mark` of that meaning, except `error` and `neutral`, which stay ink |
-| milestone bar, dependency graph, series in `TimelineView.tsx` | `--ms-color`, `palette.ts`, navy/sky/amber | data colours (`--data-*`); the name beside it is the legend (UI-21). In Priorities there is no separate milestone legend: the row names its milestone (Milestones), the tooltip of a card does (Dependencies) and the filter chip does (Status) |
+| milestone bar, dependency graph, series in `TimelineView.tsx` | `--ms-color`, `palette.ts`, navy/sky/amber | milestone bar: milestone colours (`--ms-*`); dependency graph and series in `TimelineView.tsx`: data colours (`--data-*`); the name beside it is the legend (UI-21). In Priorities there is no separate milestone legend: the row names its milestone (Milestones), the tooltip of a card does (Dependencies) and the filter chip does (Status) |
 
 ## Example from lighthouse
 
 The *Doen* stack of the planned Bij mij tab shows `act` as a dot and an inked title in its header;
 its items are a plain list. `BrakeFaults.tsx` today marks its panel with an orange icon tile; after
 the migration the tile is `neutral` and each fault carries an `error` label with the words of the
-fault. The milestone bar in Priorities colours each milestone with a data colour and
+fault. The milestone bar in Priorities colours each milestone with a milestone colour (`--ms-*`) and
 prints the milestone name beside it.
 
 ## Rules touched
