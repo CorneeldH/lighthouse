@@ -13,7 +13,6 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/dispatch"
 	"github.com/CorneeldH/lighthouse/internal/forge/forgetest"
-	"github.com/CorneeldH/lighthouse/internal/issuestate"
 	"github.com/CorneeldH/lighthouse/internal/store"
 )
 
@@ -324,7 +323,7 @@ func TestStateRestore(t *testing.T) {
 			stateToml(t, stateLabels+"blocked_external = \"3-blocked-external\"\n", true)
 			srv := stateServer(t, tc.labels, "opt-todo", "To do")
 			if tc.marker {
-				srv.Comments = map[int][]map[string]any{7: {{"body": issuestate.PendingMarker(),
+				srv.Comments = map[int][]map[string]any{7: {{"body": legacyPendingMarker,
 					"created_at": "2026-12-26T10:00:00Z", "user": map[string]any{"login": "bot"}}}}
 			}
 			code, out, errOut := runState(t, srv, nil, "restore", "7")
@@ -525,3 +524,6 @@ func TestStateLabelBothWaitFlagsIsExit2(t *testing.T) {
 		t.Errorf("forge requests: posts %v; want none", srv.Posts)
 	}
 }
+
+// legacyPendingMarker is the marker comment older versions wrote when a block replaced needs_action.
+const legacyPendingMarker = `<!-- lighthouse: {"kind":"pending_action","key":"needs_action"} -->` + "\nDe handeling blijft bewaard; needs_action komt terug zodra de blokkade weg is."

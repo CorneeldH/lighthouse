@@ -12,8 +12,9 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 )
 
-// The kinds of the pending markers. A pending_action marker says that a block replaced the
-// needs_action label; a pending_action_restored marker closes it. The last one decides.
+// The kinds of the pending markers. A pending_action marker (legacy: no command writes it any
+// more) says that a block replaced the needs_action label; a pending_action_restored marker
+// closes it. The last one decides.
 const (
 	kindPending  = "pending_action"
 	kindRestored = "pending_action_restored"
@@ -23,16 +24,12 @@ const (
 // clearedComment closes the marker as restoredComment does, for a done report (ClearAction).
 const (
 	restoredLine    = `<!-- lighthouse: {"kind":"pending_action_restored"} -->`
-	pendingComment  = `<!-- lighthouse: {"kind":"pending_action","key":"needs_action"} -->` + "\nDe handeling blijft bewaard; needs_action komt terug zodra de blokkade weg is."
 	restoredComment = restoredLine + "\nDe bewaarde handeling is afgesloten; needs_action staat weer op het issue of is door een mens gezet."
 	clearedComment  = restoredLine + "\nDe bewaarde handeling is afgesloten; needs_action is als gedaan gemeld en van het issue gehaald."
 )
 
 // pendingLine is the marker line, the same `<!-- lighthouse: {json} -->` form as an artefact.
 var pendingLine = regexp.MustCompile(`^<!-- lighthouse: (\{.*\}) -->$`)
-
-// PendingMarker is the comment that marks the saved action of an issue, the marker on line 1.
-func PendingMarker() string { return pendingComment }
 
 // pendingRestoredMarker is the comment that closes the pending marker.
 func pendingRestoredMarker() string { return restoredComment }
@@ -64,25 +61,13 @@ func PendingOpen(comments []protocol.Comment) bool {
 	return false
 }
 
-// settlePending writes the marker an Apply of wantKey with edit e needs, before its label edit:
-// a pending marker when e saves the action and none is open, a restored marker when a human
-// sets needs_action while one is open. It reads the comments only for those two cases.
-func settlePending(ctx context.Context, f forge.Forge, nr int, wantKey string, e LabelEdit) error {
-	if !e.SavedAction && wantKey != keyNeedsAction {
+// settlePending closes an open legacy marker when a human sets needs_action: the action is on
+// the issue again, so the saved one is done. It reads the comments only for that key.
+func settlePending(ctx context.Context, f forge.Forge, nr int, wantKey string) error {
+	if wantKey != keyNeedsAction {
 		return nil
 	}
-	cs, err := f.Comments(ctx, nr)
-	if err != nil {
-		return err
-	}
-	open := PendingOpen(cs)
-	switch {
-	case e.SavedAction && !open:
-		_, err = f.CreateComment(ctx, nr, pendingComment)
-	case wantKey == keyNeedsAction && open:
-		_, err = f.CreateComment(ctx, nr, restoredComment)
-	}
-	return err
+	return closePending(ctx, f, nr, restoredComment)
 }
 
 // closePending posts closing when the pending marker of issue nr is open, and nothing otherwise.

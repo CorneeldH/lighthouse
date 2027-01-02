@@ -258,3 +258,23 @@ func TestDemoteIfInProgressWithoutBoard(t *testing.T) {
 		t.Errorf("moved %v, err %v, IssueItem calls %d; want false, nil, 0", moved, err, f.itemCalls)
 	}
 }
+
+// Red when state return removes needs_action for a block or a block for needs_action (#1298):
+// both orders keep both labels, one edit, no comment.
+func TestReturnKeepsNeedsActionAndBlock(t *testing.T) {
+	for _, block := range []string{"blocked_issue", "blocked_external"} {
+		for _, first := range []string{"needs_action", block} {
+			second := "needs_action"
+			if first == "needs_action" {
+				second = block
+			}
+			f := &fakeForge{labels: []string{first}}
+			if _, err := Return(context.Background(), f, 7, second, keyLabels, false); err != nil {
+				t.Fatal(err)
+			}
+			if len(f.edits) != 1 || len(f.comments) != 0 || len(f.labels) != 2 {
+				t.Errorf("%s then %s: edits %d, comments %d, labels %v; want 1, 0, both", first, second, len(f.edits), len(f.comments), f.labels)
+			}
+		}
+	}
+}
