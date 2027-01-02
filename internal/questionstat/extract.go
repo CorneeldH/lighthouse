@@ -504,15 +504,8 @@ func parseLetterLead(text string, options [][]string, out []Choice) bool {
 			}
 			continue // a line of explanation
 		}
-		q := 0
-		if m[1] != "" {
-			n, _ := strconv.Atoi(m[1])
-			q = n - 1
-		} else if len(options) != 1 || i != 0 {
-			return false
-		}
-		opt := strings.IndexByte(protocol.Letters, strings.ToLower(m[2])[0])
-		if q < 0 || q >= len(options) || opt < 0 || opt >= len(options[q]) {
+		q, opt, ok := leadTarget(m, i == 0, options)
+		if !ok {
 			return false
 		}
 		got[q] = Choice{Kind: ChoiceOption, Index: opt}
@@ -520,6 +513,22 @@ func parseLetterLead(text string, options [][]string, out []Choice) bool {
 	}
 	copy(out, got)
 	return found
+}
+
+// leadTarget is the sub-question and option index a letterLead match names. A match without a
+// number only names the only sub-question, and only on the first line.
+func leadTarget(m []string, first bool, options [][]string) (q, opt int, ok bool) {
+	if m[1] != "" {
+		n, _ := strconv.Atoi(m[1])
+		q = n - 1
+	} else if len(options) != 1 || !first {
+		return 0, 0, false
+	}
+	opt = strings.IndexByte(protocol.Letters, strings.ToLower(m[2])[0])
+	if q < 0 || q >= len(options) || opt < 0 || opt >= len(options[q]) {
+		return 0, 0, false
+	}
+	return q, opt, true
 }
 
 // SampleIndexes is n of the indexes 0..total-1, chosen at random with a fixed seed, ascending. n at
