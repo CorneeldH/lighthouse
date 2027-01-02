@@ -8,7 +8,7 @@ import (
 )
 
 const (
-	psAnalyzerLinter = "PSScriptAnalyzer"
+	psLinter = "psscriptanalyzer"
 
 	keyExclude    = "excluderules"
 	keyInclude    = "includerules"
@@ -130,6 +130,7 @@ func (l *psdLexer) skipBlockComment() error {
 	return nil
 }
 
+// readString reads a quoted string; here-strings (@" ... "@) are unsupported.
 func (l *psdLexer) readString(q byte) error {
 	var sb strings.Builder
 	start := l.line
@@ -205,7 +206,7 @@ type psdParser struct {
 	includeDefTrue bool // IncludeDefaultRules = $true seen
 	defaultsOff    int  // line of IncludeDefaultRules = $false, 0 when absent
 	severityLine   int
-	severityFull   bool
+	severityFull   bool // mirrors the floor's severity spread: Error, Warning and Information all listed
 }
 
 func (p *psdParser) peek() psdToken {
@@ -478,7 +479,7 @@ func isSeparator(t psdToken) bool {
 func settingsFindings(f psdSettingsFile, rel string, floor []string) []Finding {
 	var out []Finding
 	add := func(line int, msg string) {
-		out = append(out, Finding{File: rel, Line: line, Linter: psAnalyzerLinter, Msg: msg})
+		out = append(out, Finding{File: rel, Line: line, Linter: psLinter, Msg: msg})
 	}
 	for _, it := range f.Exclude {
 		for _, r := range floorHits(it.Name, floor) {
