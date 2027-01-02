@@ -4,14 +4,14 @@ Steve Yegge beschrijft in [Meet the Yes-No Machine](https://steve-yegge.medium.c
 
 Vier conclusies voor lighthouse.
 
-1. **De motor staat er al, het scherm niet.** Een 🤖 Vraag met een bundel van hooguit vier keuzes en een aanbeveling is wat Yegge's formulier ook doet. De Inbox toont er alleen de vraagzin en de optieteksten van: geen context, geen aanbeveling en geen beeld.
+1. **De motor staat er al, het scherm niet.** Een 🤖 Vraag met een bundel van hooguit vier deelvragen, elk met opties en een aanbeveling, is wat Yegge's formulier ook doet. De Inbox toont er alleen de vraagzin en de optieteksten van: geen context, geen aanbeveling en geen beeld.
 2. **Overnemen: beslissen met beeld.** Drie vaste vormen (varianten naast elkaar, voor en na, een tabel van oud naar nieuw) dekken wat zijn schermen laten zien. Het beeld hoort op de branch `lighthouse-evidence`, niet in een eigen opslag.
 3. **Overnemen: een keuze met toelichting en een uitweg naar een gesprek.** Zijn antwoord is altijd een keuze plus optionele tekst, met *Discuss* als uitweg. Dat past binnen een antwoord op een 🤖 Vraag (`server/N3`); alleen *composing* vanuit de UI vraagt een nieuw besluit.
-4. **Bewust anders: seats, personages en Beads.** Lighthouse splitst per repo en area en houdt het issue op de forge als gedeelde staat (`strategie/S3`).
+4. **Bewust anders: seats, personages en Beads.** Lighthouse splitst per repo en area en houdt het issue op de forge als gedeelde staat (`docs/developer/strategie.md:38`), zonder tweede database (`strategie/S3`).
 
 ## Bronnen en methode
 
-- **Bron.** De beschrijving van [#1343](https://github.com/CorneeldH/lighthouse/issues/1343), met de samenvatting van het artikel, en de comment *Plaatjes bekeken* op dat issue. Beide zijn geschreven uit een kopie van het artikel die Corneel aanleverde.
+- **Bron.** De beschrijving van [#1343](https://github.com/CorneeldH/lighthouse/issues/1343), met de samenvatting van het artikel, en de comment *Plaatjes bekeken* op dat issue. De beschrijving is geschreven uit een kopie van het artikel die Corneel aanleverde; de comment uit het bekijken van het artikel in Chrome op de Mac, op 2027-01-02.
 - **Beperking.** Medium geeft HTTP 403 op automatisch ophalen, dus het artikel is voor deze notitie niet opnieuw gelezen. De volledige tekst en de schermafbeeldingen staan niet in deze publieke repo; deze notitie geeft een samenvatting en korte citaten. Wat niet in de twee bronteksten staat, is hier als *niet na te gaan* gemarkeerd.
 - **Lighthouse nu.** Elke bewering over lighthouse noemt een bestand met regelnummer, gelezen op 2027-01-02 op de branch van deze notitie, of een issue.
 - **Zelfrapportage.** Zijn opzet rust op volledig vertrouwen in de agents, voor een eigen game. Zijn cijfers (5 tot 10 keer sneller, 100 tot 200 beslissingen per dag) zijn zelfrapportage over twee weken. Aan het einde staan er 207 verzoeken en 201 leesitems open: kleine brokken lossen de schaarse aandacht niet vanzelf op.
@@ -68,7 +68,7 @@ Wat *Request Info* en *Obsolete* precies doen, beschrijven de bronnen niet; dat 
 - `lighthouse evidence publish` publiceert alleen een PNG die een UI-test tijdens de run schreef (`docs/ui-evidence.md:33-38`), en een los geplakt plaatje telt niet als bewijs (`docs/ui-evidence.md:6`). Een mockup bij een spec is geen bewijs. Hij vraagt dus een eigen soort commit op dezelfde branch, met een eigen pad, die `close-issue` en `evidence run` nooit als bewijs lezen.
 - Deze repo is publiek, dus alles op die branch is openbaar. Een beeld bij een Vraag hoort daar alleen als het ook in het issue had mogen staan.
 
-**Terug naar de spec.** Het antwoord is een comment op het issue, zoals nu. De run die de Vraag stelde, wordt hervat met dat antwoord en verwerkt het in de spec, die als versieketen van comments op het issue staat. Er is geen nieuw kanaal nodig.
+**Terug naar de spec.** Het antwoord is een comment op het issue, zoals nu. De controller hervat de sessie die de Vraag stelde met dat antwoord (`docs/ask.md:3-5`). Die sessie verwerkt het in de spec, die als versieketen van comments op het issue staat ([AGENTS.md](../../../AGENTS.md), *Planning documents*). Er is geen nieuw kanaal nodig.
 
 **Oordeel:** `overnemen` → #?: een beeld bij een 🤖 Vraag, gepubliceerd op `lighthouse-evidence` en getoond in de Inbox.
 
@@ -78,7 +78,7 @@ Wat *Request Info* en *Obsolete* precies doen, beschrijven de bronnen niet; dat 
 
 **Een spec opdelen.** Ja, voor de keuzes in een spec: drie losse keuzes zijn één Vraag met drie deelvragen. Bundelen zoals bij *More Yesses and Nos* (één besluit over 54 personages) houdt het aantal laag. `ask` vraagt wel een controller-run (`docs/ask.md:12-13`); een interactieve sessie heeft nog geen beschreven commando, en dat is een criterium van [#1260](https://github.com/CorneeldH/lighthouse/issues/1260).
 
-**Wanneer het niet werkt.** Als de opties zelf nog niet bestaan, of als een keuze de andere verandert. Dan is een gesprek nodig. *Discuss* is daarvoor de uitweg: de vraag blijft open, er gaat geen default in, en het besluit wordt het antwoord. In lighthouse past dat als vaste optie *bespreken in een sessie*, die `needs_session` zet; een sessie starten vanuit de UI is een No-Go van de milestone *Inbox en Priorities* ([#795](https://github.com/CorneeldH/lighthouse/issues/795)).
+**Wanneer het niet werkt.** Als de opties zelf nog niet bestaan, of als een keuze de andere verandert. Dan is een gesprek nodig. *Discuss* is daarvoor de uitweg: de vraag blijft open, er gaat geen default in, en het besluit wordt het antwoord. In lighthouse past dat als vaste optie *bespreken in een sessie*, die `needs_session` zet; een sessie starten vanuit de UI staat bij de No-Gos van [milestone 41](https://github.com/CorneeldH/lighthouse/milestone/41), *Inbox en Priorities: zien wat nu aandacht vraagt* ("Een sessie starten of met een run praten vanuit de UI (#795)"; gelezen met `lighthouse forge milestone view` op 2027-01-02).
 
 **Honderden vragen voorkomen.** Drie remmen bestaan al: hooguit vier vragen per comment, één open Vraag per issue in de Inbox, en `[question_rights]`. De vierde, een aandachtsbudget voor de rem van de tick, is voorgesteld in het [Yegge-onderzoek van 19 december](2026-12-19-yegge-lessen.md) (*Tempo en aandacht als rem*). Yegge's eigen 207 open verzoeken laten zien dat kleine brokken zonder zo'n rem gaan stapelen.
 
@@ -132,7 +132,7 @@ Een vaste set is een haalbaar begin: elke vorm is een of twee afbeeldingen plus 
 
 Eén haak: op een handen-Vraag leest de tick de kale optietekst (`gedaan`, `geef terug`, `docs/inbox-acties.md:15-16`). Een toelichting erbij mag die lezing niet breken.
 
-**En *composing*?** Een nieuw issue vanuit de UI past niet in de vier acties. Dat vraagt een nieuw besluit. **Voorstel**, geen wijziging van `server/N3` in deze notitie: een vijfde schrijfactie *een issue aanmaken*, met als CLI-tegenhanger `lighthouse forge issue create`, op dezelfde functies zoals `server/N3` dat voor de andere vier eist. Een sessie starten vanuit de UI blijft erbuiten (#795).
+**En *composing*?** Een nieuw issue vanuit de UI past niet in de vier acties. Dat vraagt een nieuw besluit. **Voorstel**, geen wijziging van `server/N3` in deze notitie: een vijfde schrijfactie *een issue aanmaken*, met als CLI-tegenhanger `lighthouse forge issue create`, op dezelfde functies zoals `server/N3` dat voor de andere vier eist. Een sessie starten vanuit de UI blijft erbuiten: dat is een No-Go van [milestone 41](https://github.com/CorneeldH/lighthouse/milestone/41).
 
 **Oordeel:** `overnemen` → #?: een keuze plus optionele toelichting in één antwoord. *Composing* vanuit de UI is `later`.
 
@@ -141,21 +141,21 @@ Eén haak: op een handen-Vraag leest de tick de kale optietekst (`gedaan`, `geef
 ### a. Eén spec-beslissing met beeld
 
 ```text
-┌ Inbox · Needs action ───────────────────────────────────────────────┐
-│ #N Nieuwe kaart voor de Inbox (voorbeeld)                need: decide │
-│ fase: spec · waar: keuze 2 van 3 · wat: de indeling van de kaart      │
-│                                                                       │
-│  [ variant A ]   [ variant B ★ ]   [ variant C ]      ← lighthouse-    │
-│   beeld          beeld              beeld               evidence      │
-│                                                                       │
-│ Welke indeling krijgt de kaart?                                       │
-│  ( ) A: titel boven, acties rechts                                    │
-│  (•) B: titel boven, acties onder   ★ aanbevolen                      │
-│  ( ) C: compact, acties bij hover                                     │
-│ Toelichting (mag leeg): [ B, maar met de teller rechts        ]       │
-│                                                                       │
-│  [Verstuur]   [Bespreken in een sessie]                               │
-└───────────────────────────────────────────────────────────────────────┘
+┌ Inbox · Needs action ────────────────────────────────────────────────┐
+│ #N Nieuwe kaart voor de Inbox (voorbeeld)               need: decide │
+│ fase: spec · waar: keuze 2 van 3 · wat: de indeling van de kaart     │
+│                                                                      │
+│  [ variant A ]   [ variant B ★ ]   [ variant C ]   ← lighthouse-     │
+│   beeld          beeld              beeld            evidence        │
+│                                                                      │
+│ Welke indeling krijgt de kaart?                                      │
+│  ( ) A: titel boven, acties rechts                                   │
+│  (•) B: titel boven, acties onder   ★ aanbevolen                     │
+│  ( ) C: compact, acties bij hover                                    │
+│ Toelichting (mag leeg): [ B, maar met de teller rechts        ]      │
+│                                                                      │
+│  [Verstuur]   [Bespreken in een sessie]                              │
+└──────────────────────────────────────────────────────────────────────┘
         │ antwoord-comment: "B — toelichting: …"
         ▼
   tick hervat de run ──► run verwerkt de keuze in de spec (nieuwe versie als comment)
@@ -174,7 +174,7 @@ flowchart TD
 
 ## Vraag 7 en 8
 
-**Vraag 7, lanes.** `bewust anders`. De personages neemt lighthouse niet over. Zijn drie redenen voor de splitsing zijn al gedekt of passen niet: een smallere context komt bij lighthouse uit de area (`2-area:*`, met een eigen doc per area), overzicht voor de mens uit de Inbox per repo, en bewuste spanning tussen belangen uit de review door een ander model en de mens. Het woord *lane* heeft in lighthouse bovendien al een andere betekenis (de baan in een handoff, [woordenlijst](../../woordenlijst.md)). Of paia bij verdere groei een splitsing per vakgebied nodig heeft, is een vraag voor paia, niet voor deze notitie.
+**Vraag 7, lanes.** `bewust anders`. De personages neemt lighthouse niet over. Zijn drie redenen voor de splitsing zijn al gedekt of passen niet: een smallere context komt bij lighthouse uit de area (`2-area:*`, met een eigen doc per area), overzicht voor de mens uit de Inbox per repo, en bewuste spanning tussen belangen uit de review door een ander model en de mens. Het woord *lane* heeft in lighthouse bovendien al een andere betekenis (de baan in een handoff, [woordenlijst](../../woordenlijst.md)). Voor paia is het oordeel `later`: de bronnen zeggen niets over de groei van paia, dus een splitsing per vakgebied is pas te toetsen als de context per repo en area daar te breed blijkt.
 
 **Vraag 8, Beads.** `bewust anders`. Zijn argument is de hoeveelheid: duizenden kleine eenheden passen niet in een tracker voor mensen. Lighthouse heeft die hoeveelheid niet als doel; een Vraag bundelt juist kleine keuzes in één comment op het issue. Een eigen werkgraaf is een tweede database, en die sluit `strategie/S3` uit (`docs/developer/strategie.md:56`). Het [Yegge-onderzoek van 19 december](2026-12-19-yegge-lessen.md) koos bewust voor het issue op de forge (rij *Werkgraaf*). Het artikel eindigt met reclame voor een betaalde Beads-dienst, dus zijn aanbeveling weegt licht.
 
