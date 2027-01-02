@@ -42,17 +42,17 @@ const (
 	inboxBlockedNr   = 9
 	inboxMilestoneNr = 5
 	inboxClosedNr    = 10 // the open issue in a closed milestone of inboxFake.contradict
+	inboxSessionNr   = 11
 )
 
-// inboxFake is a forge with an open question on 7, a returned needs_action issue on 8 and a
-// blocked needs_session issue on 9, and milestone #5 (Open 0, Done 1) served by Planning; empty
+// inboxFake is a forge with an open question on 7, a returned needs_action issue on 8, a
+// blocked needs_session issue on 9 (counted, not listed) and an unblocked one on 11, and milestone #5 (Open 0, Done 1) served by Planning; empty
 // serves no issue at all. overviewErr fails the issue
 // list, planningErr only the planning.
 type inboxFake struct {
 	forge.Forge
 	empty       bool
 	contradict  bool // an open issue in a closed milestone, a finding of the stack Contradictions
-	ranked      bool // a ranked milestone, so the needs_session issue without one falls outside the focus
 	overviewErr error
 	planningErr error
 }
@@ -71,6 +71,7 @@ func (f *inboxFake) OpenIssues(context.Context) ([]forge.Issue, error) {
 		{Number: inboxQuestionNr, Title: "Pick one", URL: "https://h/7", Comments: 1},
 		{Number: inboxReturnedNr, Title: "Too big", URL: "https://h/8", Comments: 1, Labels: []string{l.NeedsAction}},
 		{Number: inboxBlockedNr, Title: "Blocked work", URL: "https://h/9", Labels: []string{l.NeedsSession}},
+		{Number: inboxSessionNr, Title: "Shape it", URL: "https://h/11", Labels: []string{l.NeedsSession}},
 	}, nil
 }
 
@@ -90,24 +91,19 @@ func (f *inboxFake) Planning(context.Context) (forge.Planning, error) {
 		return forge.Planning{}, nil
 	}
 	l := repoconfig.DefaultLabels()
-	// Milestone #5 is open, unranked and has no open issue; the blocked issue 9 sits in it, so it
-	// stays in the focus until a ranked milestone is added.
+	// Milestone #5 is open, unranked and has no open issue; the blocked issue 9 sits in it.
 	empty := forge.MilestoneCount{
 		Milestone: forge.Milestone{Number: inboxMilestoneNr, Title: "Pad B", URL: "https://h/m/5", State: "open",
 			Description: "### Definition of Done\n- [ ] HR chain runs"},
 		Open: 0, Done: 1, Closed: []forge.ClosedIssue{{Number: 1}},
 	}
 	milestones := []forge.MilestoneCount{empty}
-	if f.ranked {
-		milestones = append(milestones, forge.MilestoneCount{
-			Milestone: forge.Milestone{Number: 1, Title: "Now", State: "open", Description: "Priority: 1"},
-			Closed:    []forge.ClosedIssue{}})
-	}
 	issues := []forge.PlanIssue{
 		{Number: inboxReturnedNr, Title: "Too big", URL: "https://h/8", Labels: []string{l.NeedsAction}},
 		{Number: inboxBlockedNr, Title: "Blocked work", URL: "https://h/9", Labels: []string{l.NeedsSession},
 			Milestone: &forge.Milestone{Number: inboxMilestoneNr, Title: "Pad B", State: "open"},
 			BlockedBy: []forge.Blocker{{Repo: inboxSlug, Issue: 3, State: "OPEN"}}},
+		{Number: inboxSessionNr, Title: "Shape it", URL: "https://h/11", Labels: []string{l.NeedsSession}},
 	}
 	if f.contradict {
 		issues = append(issues, forge.PlanIssue{Number: inboxClosedNr, Title: "Old", URL: "https://h/10",
@@ -148,35 +144,30 @@ func TestInboxCommandText(t *testing.T) {
 		fake *inboxFake
 		want string
 	}{
-		{"filled", &inboxFake{}, "Needs action (2)\n" +
+		{"filled", &inboxFake{}, "Needs action now (2)\n" +
 			"o/r#7 Pick one ? A of B?\n" +
 			"o/r#8 Too big returned: too big\n" +
-			"Needs session (1)\n" +
-			"o/r#9 Blocked work\n" +
+			"0 verborgen door een blokkade\n" +
+			"Needs session now (1)\n" +
+			"o/r#11 Shape it\n" +
+			"1 verborgen door een blokkade\n" +
 			"Milestones without open issues (1)\n" +
 			"o/r milestone #5 Pad B https://h/m/5\n" +
 			"  - HR chain runs\n" + inboxNoBoard},
-		{"empty", &inboxFake{empty: true}, "Needs action (0)\nno items\nNeeds session (0)\nno items\nMilestones without open issues (0)\nno items\n" + inboxNoBoard},
-		{"stack Contradictions", &inboxFake{contradict: true}, "Needs action (2)\n" +
+		{"empty", &inboxFake{empty: true}, "Needs action now (0)\nno items\n0 verborgen door een blokkade\nNeeds session now (0)\nno items\n0 verborgen door een blokkade\nMilestones without open issues (0)\nno items\n" + inboxNoBoard},
+		{"stack Contradictions", &inboxFake{contradict: true}, "Needs action now (2)\n" +
 			"o/r#7 Pick one ? A of B?\n" +
 			"o/r#8 Too big returned: too big\n" +
-			"Needs session (1)\n" +
-			"o/r#9 Blocked work\n" +
+			"0 verborgen door een blokkade\n" +
+			"Needs session now (1)\n" +
+			"o/r#11 Shape it\n" +
+			"1 verborgen door een blokkade\n" +
 			"Milestones without open issues (1)\n" +
 			"o/r milestone #5 Pad B https://h/m/5\n" +
 			"  - HR chain runs\n" +
 			"Contradictions (1)\n" +
 			"#10  closed-milestone  Open issue in een gesloten milestone.\n" +
 			"       herstel: lighthouse forge issue edit 10 --milestone <open milestone>\n" + inboxNoBoard},
-		{"outside the milestone focus", &inboxFake{ranked: true}, "Needs action (2)\n" +
-			"o/r#7 Pick one ? A of B?\n" +
-			"o/r#8 Too big returned: too big\n" +
-			"Needs session (0)\n" +
-			"no items\n" +
-			"not shown, outside the milestone focus: o/r (1)\n" +
-			"Milestones without open issues (1)\n" +
-			"o/r milestone #5 Pad B https://h/m/5\n" +
-			"  - HR chain runs\n" + inboxNoBoard},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -185,6 +176,34 @@ func TestInboxCommandText(t *testing.T) {
 				t.Errorf("inbox = %d, %q (stderr %q); want 0, %q", code, out, errOut, c.want)
 			}
 		})
+	}
+}
+
+// Production change that turns it red: an empty stack with a hidden count printing "no items"
+// instead of the blockade line, or the text view printing the old headings or the old focus line.
+func TestWriteStackEmptyWithBlocked(t *testing.T) {
+	var out bytes.Buffer
+	if err := writeStack(&out, "Needs action now", nil, 3); err != nil {
+		t.Fatal(err)
+	}
+	if want := "Needs action now (0)\n3 verborgen door een blokkade\n"; out.String() != want {
+		t.Errorf("writeStack = %q, want %q", out.String(), want)
+	}
+}
+
+// Production change that turns it red: a flag value other than yes or no accepted, or passed on
+// as Any, or the flag not registered.
+func TestInboxCommandFilterFlagValidation(t *testing.T) {
+	for _, args := range [][]string{{"--milestone", "maybe"}, {"--priority", "1"}, {"--milestone", "Yes"}} {
+		_, errOut, code := runInbox(inboxTestEnv(t, &inboxFake{}), args...)
+		if code != 1 || !strings.Contains(errOut, "usage: lighthouse inbox") {
+			t.Errorf("inbox %v = %d, %q; want 1 with a usage line", args, code, errOut)
+		}
+	}
+	for _, args := range [][]string{{"--milestone", "yes"}, {"--milestone", "no"}, {"--priority", "yes"}, {"--priority", "no"}} {
+		if _, errOut, code := runInbox(inboxTestEnv(t, &inboxFake{}), args...); code != 0 {
+			t.Errorf("inbox %v = %d, %q; want 0", args, code, errOut)
+		}
 	}
 }
 
@@ -319,12 +338,12 @@ func TestInboxCommandJSONHasEmptyMilestones(t *testing.T) {
 }
 
 // activeBlockerFake is a contrFake whose issue has an open blocker, so the run rules need the open
-// runs, and needs_action next to blocked_issue, a finding without them.
+// runs, and a closed milestone, a finding without them.
 type activeBlockerFake struct{ contrFake }
 
 func (f *activeBlockerFake) Planning(context.Context) (forge.Planning, error) {
 	l := repoconfig.DefaultLabels()
-	return forge.Planning{Issues: []forge.PlanIssue{{Number: contrIssue, Labels: []string{l.NeedsAction, l.BlockedIssue}}}}, nil
+	return forge.Planning{Issues: []forge.PlanIssue{{Number: contrIssue, Labels: []string{l.BlockedIssue}, Milestone: &forge.Milestone{State: "closed"}}}}, nil
 }
 
 func (f *activeBlockerFake) BoardItems(context.Context) ([]forge.BoardItem, error) {
@@ -352,7 +371,7 @@ func TestInboxContradictionsDegradePerRepo(t *testing.T) {
 		unopenable: []server.Unopenable{{Slug: "o/gone", Reason: "bad toml"}},
 	}
 	body := withContradictions(context.Background(), served, inbox.InboxBody{})
-	if len(body.Contradictions) != 1 || body.Contradictions[0].Rule != "action-with-block" {
+	if len(body.Contradictions) != 1 || body.Contradictions[0].Rule != "closed-milestone" {
 		t.Fatalf("findings = %+v, want the one of %s", body.Contradictions, contrSlug)
 	}
 	want := []contradiction.Unchecked{
@@ -363,5 +382,35 @@ func TestInboxContradictionsDegradePerRepo(t *testing.T) {
 	}
 	if !slices.Equal(body.ContradictionsUnchecked, want) {
 		t.Fatalf("unchecked = %+v, want %+v", body.ContradictionsUnchecked, want)
+	}
+}
+
+// Production change that turns it red: loadInbox dropping the filter, so the flags validate but
+// change nothing.
+func TestInboxCommandFilterChangesOutput(t *testing.T) {
+	cases := []struct {
+		args []string
+		want []string
+		not  []string
+	}{
+		{[]string{"--milestone", "yes"}, []string{"Needs action now (0)\nno items\n0 verborgen", "Needs session now (0)\n1 verborgen"}, []string{"o/r#11", "o/r#7"}},
+		{[]string{"--milestone", "no"}, []string{"Needs action now (2)", "Needs session now (1)\no/r#11 Shape it\n0 verborgen"}, nil},
+		{[]string{"--priority", "yes"}, []string{"Needs action now (0)", "Needs session now (0)"}, []string{"o/r#11", "o/r#7"}},
+	}
+	for _, c := range cases {
+		out, errOut, code := runInbox(inboxTestEnv(t, &inboxFake{}), c.args...)
+		if code != 0 {
+			t.Fatalf("inbox %v = %d, %q", c.args, code, errOut)
+		}
+		for _, w := range c.want {
+			if !strings.Contains(out, w) {
+				t.Errorf("inbox %v output lacks %q:\n%s", c.args, w, out)
+			}
+		}
+		for _, n := range c.not {
+			if strings.Contains(out, n) {
+				t.Errorf("inbox %v output has %q:\n%s", c.args, n, out)
+			}
+		}
 	}
 }

@@ -342,7 +342,7 @@ describe('MilestonesView', () => {
     const dated = { labels: ['blocked_external'], wait: { form: 'until', date: '2027-01-13' } }
     const byNr = (key: string, nr: number) => blocks(key).find((b) => b.title.startsWith(`${nr} `)) as HTMLElement
 
-    it('gives a blocked block 20 px more minimum in a roomy bar, keeps flex-1 and the clock, and leaves needs action out', () => {
+    it('gives a blocked block 20 px more minimum in a roomy bar, keeps flex-1 and the clock, and gives needs action with a blockade the same', () => {
       const r = repo(
         A,
         [iss(1, 1, [], external), iss(2, 1), iss(3, 1, [], dated), iss(4, 1, [], { labels: ['needs_action', 'blocked_external'] })],
@@ -352,7 +352,7 @@ describe('MilestonesView', () => {
       const key = `${A}#m1`
       expect(byNr(key, 1).style.minWidth).toBe('48px')
       expect(byNr(key, 2).style.minWidth).toBe('28px')
-      expect(byNr(key, 4).style.minWidth).toBe('28px')
+      expect(byNr(key, 4).style.minWidth).toBe('48px')
       expect(byNr(key, 2).className.split(' ')).toContain('flex-1')
       expect(within(byNr(key, 3)).queryByTestId('sign-clock')).not.toBeNull()
     })

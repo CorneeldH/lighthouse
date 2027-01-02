@@ -230,6 +230,9 @@ cancel each other: a blockade (label or relation) is reported by Gate 0 and does
 | `labels.blocked_external` | **gate 0** — interactively: route on with `— blocked: <label>`; the controller does not start it |
 | `labels.needs_action` | **stop** — the next step is a human's; the route executes nothing and reports which action of the human is needed first (where human hands are needed) in `#<nr> heading:gate_line <n>[<a|b>]: stop — <label>: <action>`, with `<n>` the gate where the triage would have stopped |
 
+`labels.needs_action` may stand next to a wait label (`labels.blocked_issue`, `labels.blocked_external`): the stop
+stays, and Gate 0 reports the blockade in the same line.
+
 When `labels.needs_session` and `labels.needs_action` are both on, `labels.needs_session` steers the route
 (4c) and the stop of `labels.needs_action` waits until the thinking is done. With an open blocker the
 reason says so too, but the stop stays: Gate 0 reports the blockade and routes on, the route arrives

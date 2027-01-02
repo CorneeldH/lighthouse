@@ -1,6 +1,10 @@
 package main
 
-import "testing"
+import (
+	"fmt"
+	"testing"
+	"time"
+)
 
 func TestNextTag(t *testing.T) {
 	tests := []struct {
@@ -69,5 +73,42 @@ func TestRunNextPrintsTag(t *testing.T) {
 	}
 	if code, _, stderr := runCLI("next", "--kind", "huge", "--root", root); code != 2 {
 		t.Fatalf("kind huge: code=%d stderr=%q, want usage error 2", code, stderr)
+	}
+}
+
+func TestCalverBase(t *testing.T) {
+	tests := []struct {
+		day  time.Time
+		want int
+	}{
+		{time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC), 2652},
+		{time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC), 2653},
+		{time.Date(2027, 1, 3, 23, 59, 0, 0, time.UTC), 2653},
+		{time.Date(2027, 1, 4, 0, 0, 0, 0, time.UTC), 2701},
+		{time.Date(2027, 12, 31, 12, 0, 0, 0, time.UTC), 2752},
+		{time.Date(2024, 12, 30, 12, 0, 0, 0, time.UTC), 2501},
+	}
+	for _, tt := range tests {
+		t.Run(tt.day.Format("2006-01-02"), func(t *testing.T) {
+			if got := calverBase(tt.day); got != [2]int{0, tt.want} {
+				t.Errorf("calverBase = %v, want {0 %d}", got, tt.want)
+			}
+			if got, want := calverBranch(tt.day), fmt.Sprintf("release/v0.%d", tt.want); got != want {
+				t.Errorf("calverBranch = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+// TestNextPatchOnReleasedWeek pins that a fix on a released calver week gets the next patch.
+func TestNextPatchOnReleasedWeek(t *testing.T) {
+	const branch = "release/v0.2701"
+	got, err := nextTag("patch", branch, []string{"v0.2701.0"}, []string{branch})
+	if err != nil || got != "v0.2701.1" {
+		t.Fatalf("first patch = %q, %v; want v0.2701.1", got, err)
+	}
+	got, err = nextTag("patch", branch, []string{"v0.2701.0", "v0.2701.1"}, []string{branch})
+	if err != nil || got != "v0.2701.2" {
+		t.Fatalf("second patch = %q, %v; want v0.2701.2", got, err)
 	}
 }

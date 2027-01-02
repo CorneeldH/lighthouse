@@ -1143,6 +1143,55 @@ Decide verandert niet, maar `claude -p` loopt anders dan een interactieve claude
 Stoppen en opruimen gaan op het merk `LIGHTHOUSE_CONTROLLER_RUN` van de run, niet op de unit: `Remove`
 beëindigt ook wat een klare claude achterliet, zoals een dev-server (zie [workplace.md](workplace.md#lokaal)).
 
+### Wat een run meegeeft in OTel
+
+Een gestarte run draagt zijn traject, run en ketenonderdeel mee in de OTel-telemetrie (#823), zodat
+de OTel-pas hem zonder transcript koppelt (zie [telemetry-bronnen.md](telemetry-bronnen.md)). Tick
+geeft dit alleen mee als `[otel_collector]` in `host.toml` aan staat en de werkplek `local` is. Een
+run op een node (zie *Nodes*) en een kenn-forge-run krijgen niets: geen settings-bestand, geen
+trace-id. Een kenn-forge-doel kan een carrier met een onbekende env-sleutel weigeren, en de
+collector van een andere host is niet deze.
+
+Per start:
+
+- De dispatcher maakt een trace-id (`runs.trace_id`, migratie 0052) en schrijft
+  `<StateDir>/runs/<sessie>/settings.json` (0600), naast de instructies en nooit onder
+  `<StateDir>/otel/`, waar de uitvoer van de collector als OTLP wordt gelezen.
+- De carrier geeft `--settings <bestand>` mee (vóór `--append-system-prompt-file`) en de env
+  `TRACEPARENT=00-<trace>-<span>-01`. Een herstart van dezelfde run hergebruikt het opgeslagen
+  trace-id met een nieuw span-id.
+- Het settings-bestand zet `CLAUDE_CODE_ENABLE_TELEMETRY=1` en
+  `CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1` (zonder die tweede exporteert Claude Code geen traces), de exporters voor logs, metrics en
+  traces op `otlp` met `http/protobuf`, en het endpoint van de ontvanger van de collector. De
+  per-signaal-endpoints krijgen hun `/v1/logs`, `/v1/metrics` en `/v1/traces`, want OTel gebruikt
+  die variabelen zoals ze zijn. Om dezelfde reden staat `http/protobuf` ook per signaal
+  (`OTEL_EXPORTER_OTLP_{LOGS,METRICS,TRACES}_PROTOCOL`): een eigen `grpc` per signaal van de
+  gebruiker zou anders winnen van het HTTP-endpoint. `OTEL_LOG_TOOL_DETAILS=1` staat aan.
+- `OTEL_RESOURCE_ATTRIBUTES` is de eigen waarde van de gebruiker (uit de `env` van
+  `settings.json` in `CLAUDE_CONFIG_DIR`, of `~/.claude/settings.json` zonder die variabele, anders
+  uit de procesomgeving) aangevuld met `lighthouse.issue` (alleen
+  boven 0), `lighthouse.repo`, `lighthouse.run_id`, `lighthouse.chain_part` (uit het eerste woord
+  van de prompt; weggelaten als het onbekend is) en `lighthouse.lane` (`native`, `standard` of
+  `scheduled`). Bij een dubbele sleutel wint die van lighthouse, en elke sleutel van de gebruiker
+  die met `lighthouse.` begint valt weg, ook een die lighthouse zelf weglaat: een oude
+  `lighthouse.issue` uit de omgeving overleeft niet. Ook een onderzoek-run krijgt dit,
+  met lane `standard`. Bekende grens: een `OTEL_RESOURCE_ATTRIBUTES` in `.claude/settings.local.json`
+  wordt niet samengevoegd; de waarde uit `--settings` wint.
+- Een fout bij het voorbereiden is één logregel: de run start zonder OTel. Het trace-id wordt pas
+  opgeslagen als het settings-bestand geschreven is, dus zo'n run houdt `runs.trace_id` leeg. Telemetrie houdt een
+  start nooit tegen.
+
+`CarrierVersion` gaat niet omhoog: `--settings` en `TRACEPARENT` zitten in de algemene `Args` en
+`Env`, een lokaal doel voert ze uit zonder ze te kennen, en kenn-forge- en node-runs krijgen ze niet.
+
+De allowlist van de collector bevat nu `lighthouse.lane`. Een collector die al draait, blijft dat
+attribuut strippen tot `lighthouse init` (zonder `--upgrade`) de configuratie opnieuw schrijft en de
+collector daarna herstart is (zie [install.md](install.md#otel-collector-en-fan-out)).
+
+De proef met een echte Claude Code tegen een echte collector is in deze opzet niet gedaan
+(`otelcol-contrib` ontbrak); de tests bewijzen dat de instellingen en de trace-context de ontvanger
+bereiken.
+
 ## Geplande runs
 
 Naast issue-runs start de tick runs op een vast schema, zonder issue: een *geplande run* (#121). Het
@@ -1857,7 +1906,8 @@ cron = "0 5 * * *"
 ```
 
 Zet het blok pas als de host een binary draait die de job kent: een oudere binary weigert een
-onbekende `job` of slaat de planning over (zie *Geplande runs*). Dit repo zelf heeft het blok niet.
+onbekende `job` of slaat de planning over (zie *Geplande runs*). Dit repo zelf heeft het blok sinds
+de host `v0.31.0-dev.21` draait.
 
 **Zonder werkplek.** Zoals `measure-recovery` en `dependabot-repair` draait de job in het proces van de
 controller (`scheduled.Direct`): geen werkplek, geen branch, geen PR. De poort laat elk slot door; het
@@ -1983,7 +2033,6 @@ draait.
 | `blocked-lapsed` | Label `blocked_issue`, maar elke blocker is gesloten of heeft een gemergde PR. | `lighthouse forge issue edit <nr> --remove-label blocked_issue` |
 | `relation-without-label` | Een actieve blocker (zie *Blokkades*), maar geen label `blocked_issue` of `blocked_external`. Een enige actieve blocker die zelf op Controller staat of een open run heeft is de uitzondering van #1004 en geen melding. | `lighthouse forge issue edit <nr> --add-label blocked_issue` |
 | `two-wait-labels` | `blocked_issue` en `blocked_external` staan samen. | `--remove-label blocked_issue` zonder actieve blocker, anders `--add-label blocked_issue --remove-label blocked_external`. Zijn de blockers niet gelezen (buiten het board, zonder board, GitLab), dan is `Fix` leeg: welk label weg moet is dan niet te zeggen |
-| `action-with-block` | `needs_action` naast een blokkadelabel. | `lighthouse state label <nr> blocked_issue` als `blocked_issue` staat, anders `lighthouse state label <nr> blocked_external` (haalt `needs_action` weg en bewaart het). Het commando neemt de sleutel, nooit de labelnaam van de repo |
 | `active-status-with-block` | Status `Controller` of `In progress`, maar het issue is geblokkeerd. Een issue dat de tick zelf parkeerde (🤖 Geparkeerd) en de uitzondering van #1004 zonder label zijn geen melding. | `lighthouse forge issue status <nr> "To do"` |
 | `closed-milestone` | Open issue in een gesloten milestone. | `lighthouse forge issue edit <nr> --milestone <open milestone>` |
 | `wait-cycle` | Het issue zit in een cyclus van `blocked_by`-relaties: elk wacht op een ander, dus geen van hen komt vrij. De melding noemt de kortste cyclus door het issue. | Geen commando (`Fix` is leeg): de reden noemt de relatie die weg moet, het weghalen is een menselijke keuze |
@@ -1995,7 +2044,7 @@ ziet de uitzondering van #1004 een blocker op Controller.
 ### Waar je de meldingen ziet
 
 - **Inbox, stapel *Contradictions*.** `GET /api/inbox` draagt `contradictions` en `contradictions_unchecked`
-  naast de stapels *Needs action* en *Needs session*; de pagina toont ze als een eigen stapel met per
+  naast de stapels *Needs action now* en *Needs session now*; de pagina toont ze als een eigen stapel met per
   melding de reden en het herstelcommando om te kopiëren. De stapel leest alleen de laatste meting en
   wacht nooit. `lighthouse inbox` leest ze vers; een repo waarvan die lezing mislukt geeft één regel
   `all` met reden `lezing mislukt: <fout>`, zoals de server, en de rest van de inbox blijft staan. Een
@@ -2618,6 +2667,10 @@ als tick haar al teruggaf. Een `timeout` onder 10 minuten weigert `host.toml`.
 Met `[dispatch.nodes.<naam>]` draait een run op een andere kenn-forge-node dan die van `[dispatch.forge]`.
 Die eigen node heet `self` (in code en database de lege string); de naam `self` is gereserveerd.
 
+Een run op een node krijgt geen OTel-meegave, zie *Wat een run meegeeft in OTel*. Een collector die al
+draait, blijft `lighthouse.lane` strippen tot `lighthouse init` (zonder `--upgrade`) hem opnieuw configureert
+en hij herstart is (zie [install.md](install.md#otel-collector-en-fan-out)).
+
 ```toml
 [dispatch.nodes.mac]
 node_id = "node-a"   # het node-id op de fleet-hub; verplicht, uniek, niet "self"
@@ -2686,6 +2739,26 @@ op een machine die er niet zelf voor koos. Het risico staat in [workplace.md](wo
 [dispatch.profiles.devcontainer]
 permission_mode = "bypassPermissions"   # alleen waar je de grens rond de run vertrouwt
 ```
+
+`model` en `effort` onder `[dispatch.profiles.<naam>]` (#1391) kiezen het model en de effort van elke run op
+dat profiel: issue-runs, onderzoeksruns en geplande runs, bij een start en bij een hervatting. Ze gaan als
+`--model` en `--effort` mee in de drager en gaan boven de `settings.json` van de gebruiker en van de repo.
+Interactieve sessies merken er dus niets van.
+
+```toml
+[dispatch.profiles.devcontainer]
+model = "sonnet"     # een alias van Claude Code, of een volledige id zoals "claude-sonnet-5-6"
+effort = "medium"    # low, medium, high, xhigh of max
+```
+
+- **Zonder de sleutels** geeft lighthouse niets mee en gelden de instellingen van de werkplek. Alleen de
+  native lane krijgt dan `--model sonnet`; een `model` in het profiel gaat daarvoor.
+- **Een alias volgt Claude Code, niet de kalender.** `sonnet` is het nieuwste Sonnet dat de geïnstalleerde
+  versie kent: op 2 januari 2027 was dat `claude-sonnet-5-6` op 2.1.358 en nog `claude-sonnet-5-5` op 2.1.353. Werk
+  Claude Code op de werkplek bij, of zet de volledige id.
+- **Een subagent** met een eigen model in zijn definitie of aanroep houdt dat model.
+- Een ongeldige waarde laat `host.toml` falen met de naam van de sleutel. Op een profiel met `node` zijn beide
+  sleutels een fout: een run op een andere node krijgt ze niet.
 
 ## Volgorde van paden bij de merge
 
@@ -2873,7 +2946,7 @@ cron = "0 6 * * *"
 ```toml
 [ci]
 test_duration_warn_minutes = 4          # standaard 4; "inf" zet de bewaking uit
-test_job_names = ["go", "node"]         # standaard leeg: elke job met "test" in de naam
+test_job_names = ["go", "node"]         # standaard leeg: elke job die tests draait
 ```
 
 **Zonder agent.** Zoals `measure-recovery` draait de job in het proces van de controller
@@ -2885,14 +2958,24 @@ nooit een check rood; het enige resultaat is een issue.
 geen skip.
 
 **De meting.** De job leest de job-duren van de laatste 5 geslaagde workflow-runs op de standaardbranch.
-Met `ci.test_job_names` tellen alleen die exacte namen; zonder telt elke job met `test` in de naam, in
-elke hoofdletter. Een job met minder dan 3 runs krijgt geen issue (te weinig meetpunten). De mediaan
-(bij een even aantal het gemiddelde van de twee middelste) moet strikt boven
-`ci.test_duration_warn_minutes` liggen; gelijk aan de grens is geen overschrijding. Heeft de
-standaardbranch geen enkele passende job, dan valt de job terug op de `pull_request`-runs van
-gemergede PR's; de tekst van het issue zegt dat. Die terugval geldt alleen als de standaardbranch geen
-enkele gekozen job heeft, niet bij een job met te weinig runs. Een run van een fork-PR waarvan de
-headbranch `main` heet kan meetellen. Per aanroep leest de job hoogstens 50 runs (en 5 pagina's).
+Een job met minder dan 3 runs krijgt geen issue (te weinig meetpunten). De mediaan (bij een even aantal
+het gemiddelde van de twee middelste) moet strikt boven `ci.test_duration_warn_minutes` liggen; gelijk
+aan de grens is geen overschrijding. Heeft een job minder dan 3 runs op de standaardbranch, dan meet de
+job hem op de `pull_request`-runs van gemergede PR's; de tekst van het issue zegt dat. Die terugval geldt
+per job: een andere testjob die wel op de standaardbranch draait, verandert er niets aan. Een run van een fork-PR waarvan de
+headbranch `main` heet kan meetellen. Op de standaardbranch bekijkt
+de job hoogstens 5 pagina's met runs, voor de PR's de laatste 10 gemergede PR's; van elk van die twee leest
+hij de jobs van hoogstens 100 runs. Per workflow zijn dat er hoogstens 10, zodat een workflow die de hele
+dag draait de andere niet verdringt.
+
+**Welke jobs.** Een job telt als hij tests draait, hoe hij ook heet. De job leest daarvoor de workflows in
+`.github/workflows/` van de checkout: een job met een testcommando in een `run`-stap telt (`go test`,
+`pytest`, `npm run e2e`, `vitest`, `cargo test`, `make test` en soortgelijke; de lijst staat in
+`internal/scheduled/citestduration/testjobs.go`). Commentaar, het installeren van een testtool en een stap of
+job met `if: false` tellen niet. De naam geldt binnen de workflow zelf: een `web` die bouwt telt niet omdat
+een `web` in een andere workflow tests draait. Een aanroep van een lokale herbruikbare workflow volgt de job. Een job met `test` in de naam telt altijd, ook als hij een eigen script of een externe action
+aanroept. Met `ci.test_job_names` tellen alleen die exacte namen. Een workflow die niet te lezen is, is een
+fout in de uitkomst; de andere workflows tellen gewoon.
 
 **Het issue per job.** Voor elke job boven de grens zonder open issue maakt de job er één met het label
 `ci-test-duration` (de job maakt het label zelf aan als het ontbreekt) en schrijft op regel 1 van de body

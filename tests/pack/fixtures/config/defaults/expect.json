@@ -457,6 +457,14 @@
  },
  {
   "args": [
+   "demo_video.voice"
+  ],
+  "rc": 1,
+  "stdout": "",
+  "stderr": "config: demo_video.voice is not set\n"
+ },
+ {
+  "args": [
    "demo_video.model_id"
   ],
   "rc": 0,

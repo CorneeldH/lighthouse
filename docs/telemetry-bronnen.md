@@ -154,7 +154,12 @@ events in `otel_events` heeft, wordt wel gelezen (zie *Repofilter*).
 `lighthouse.issue` bepaalt het traject, `lighthouse.chain_part` komt in `sessions.chain_part`.
 Zonder `lighthouse.issue` is de sessie ongekoppeld met `no_issue_number`. Heeft de sessie al een
 traject, dan blijft dat behouden (`KeepLink`): een OTel-pas wijzigt geen traject dat al bestaat. Een
-sessie zonder traject krijgt wel de koppeling van deze pas.
+sessie zonder traject krijgt wel de koppeling van deze pas. De ingest leest alleen `lighthouse.run_id`,
+`lighthouse.issue`, `lighthouse.repo` en `lighthouse.chain_part` (`internal/telemetry/otel/translate.go`).
+`lighthouse.lane` (`native`, `standard` of `scheduled`) reist mee als resource-attribuut dat de
+collector doorlaat voor later gebruik; het staat niet op de run en de ingest leest het niet. Alleen
+het trace-id wordt opgeslagen, in `runs.trace_id`. Een gestarte run krijgt beide van de dispatcher
+(zie [tick.md](tick.md#wat-een-run-meegeeft-in-otel)).
 
 **Tijdvensters per ketenonderdeel (#826).** De hook `session-chain-check` schrijft per sessie een
 zijbestand met vensters: een `session_start`-venster met de branch en een `skill`-venster per

@@ -23,7 +23,7 @@
 //   - The saved action comes back after the label. A released dependent whose needs_action a
 //     block saved (issuestate.Restore) gets it back once its label is off; so does a dependent
 //     without the label, which a rerun after a failed restore sees. Restore writes nothing
-//     without an open marker or while a block label remains. A failed restore is a line in the
+//     without an open marker; an open marker it converts also while a block label stands. A failed restore is a line in the
 //     summary and makes the run red, so a rerun restores.
 //   - Not read is not zero. If reading the blockers of one issue fails, that label stays and
 //     the run is red; "could not read" never counts as released.

@@ -887,3 +887,39 @@ func TestTakeAcceptsTriggerResume(t *testing.T) {
 		t.Errorf("stored trigger = %q, %v; want %q", got, err, TriggerResume)
 	}
 }
+
+func TestSetTraceIDRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	r, err := Take(ctx, db, claim("owner/a", 7, "start:7"))
+	if err != nil {
+		t.Fatalf("Take: %v", err)
+	}
+	const want = "0af7651916cd43dd8448eb211c80319c"
+	if err := SetTraceID(ctx, db, r.ID, want); err != nil {
+		t.Fatalf("SetTraceID: %v", err)
+	}
+	got, err := TraceID(ctx, db, r.ID)
+	if err != nil {
+		t.Fatalf("TraceID: %v", err)
+	}
+	if got != want {
+		t.Errorf("TraceID = %q, want %q", got, want)
+	}
+}
+
+func TestTraceIDDefaultsEmpty(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	r, err := Take(ctx, db, claim("owner/a", 7, "start:7"))
+	if err != nil {
+		t.Fatalf("Take: %v", err)
+	}
+	got, err := TraceID(ctx, db, r.ID)
+	if err != nil {
+		t.Fatalf("TraceID: %v", err)
+	}
+	if got != "" {
+		t.Errorf("TraceID = %q, want empty", got)
+	}
+}

@@ -35,6 +35,7 @@ func returnsOf(got []Action) []Action {
 // A run whose unit is gone comes back in the tick that measures it, without waiting for max_wait
 // (#1159). Removing the unitGone rule leaves the run open and fails this test.
 func TestUnitGoneReturnsRun(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		unit   workplace.UnitState
@@ -64,6 +65,7 @@ func TestUnitGoneReturnsRun(t *testing.T) {
 // A run that is only long busy or waits on a human has a running unit: it never counts as dead.
 // An unmeasured unit (nil) says nothing either. Both stay open.
 func TestUnitAliveOrUnmeasuredKeepsRun(t *testing.T) {
+	t.Parallel()
 	for name, u := range map[string]*workplace.UnitState{
 		"active":     {Active: true},
 		"unmeasured": nil,
@@ -81,6 +83,7 @@ func TestUnitAliveOrUnmeasuredKeepsRun(t *testing.T) {
 // A unit that is not running yet in the first minute after the start, or that stopped after the
 // agent finished (stand Done), is the normal course of a run, not a death.
 func TestUnitInactiveNormalCourse(t *testing.T) {
+	t.Parallel()
 	t.Run("just started", func(t *testing.T) {
 		in := unitInput(t, &workplace.UnitState{}, workplace.Working)
 		in.Now = in.Repos[0].History[0].StartedAt.Add(30 * time.Second)
@@ -103,6 +106,7 @@ func TestUnitInactiveNormalCourse(t *testing.T) {
 // A unit that stops changes no stand, so the fingerprint must see it, else the tick does not
 // gather and Decide never runs; the first minute after the start is a boundary the tick wakes at.
 func TestUnitStopWakesTick(t *testing.T) {
+	t.Parallel()
 	started := time.Date(2026, 10, 31, 10, 0, 0, 0, time.UTC)
 	open := []runs.OpenRun{{ID: 5, Issue: 7, StartedAt: started}}
 	pre := func(u *workplace.UnitState) Pre {

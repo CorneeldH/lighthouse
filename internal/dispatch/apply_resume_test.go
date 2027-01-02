@@ -78,6 +78,7 @@ func wantResumeDecision(answer string) decision.Decision {
 // prompt. Red when apply resumes the old session, takes another trigger, leaves the label or the
 // To do status, or starts without the Besluit on the row.
 func TestResumeDecideVerdictResumeStartsRun(t *testing.T) {
+	t.Parallel()
 	h, _ := resumeHarness(t, VerdictResume, nil)
 	res, err := Apply(context.Background(), h.env, []Action{resumeDecideAction()})
 	if err != nil || res.Started != 1 {
@@ -134,6 +135,7 @@ func checkResumeStartRow(t *testing.T, rows []runs.Row, want decision.Decision) 
 // AC5: the Besluit is posted before anything is executed: before the label, the board, the claim
 // and the spawn. Red when apply moves the issue or claims the run before it posted the Besluit.
 func TestResumeDecisionBeforeExecution(t *testing.T) {
+	t.Parallel()
 	h, _ := resumeHarness(t, VerdictResume, nil)
 	rowsAtPost := -1
 	h.poster(applyRepo).onPost = func() {
@@ -163,6 +165,7 @@ func TestResumeDecisionBeforeExecution(t *testing.T) {
 // under the key; nothing starts and the issue stays as the investigation left it. Red when apply
 // starts, keeps the row open, or touches the label or the board.
 func TestResumeDecideVerdictHumanLeavesToHuman(t *testing.T) {
+	t.Parallel()
 	h, _ := resumeHarness(t, VerdictResumeHuman, nil)
 	if _, err := Apply(context.Background(), h.env, []Action{resumeDecideAction()}); err != nil {
 		t.Fatalf("Apply: %v", err)
@@ -199,6 +202,7 @@ func checkResumeLeftToHuman(t *testing.T, h *harness) {
 // fixed resumeJudgeUnavailable prose, the fault only in the log. Red when apply starts on a broken
 // check or leaks the fault into the comment.
 func TestResumeDecideJudgeErrorLeavesToHuman(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		verdict ResumeVerdict
@@ -222,6 +226,7 @@ func TestResumeDecideJudgeErrorLeavesToHuman(t *testing.T) {
 // Without a judge the issue stays with the human the same way. Red when a repo without
 // [dispatch.question_judge] starts a run on the resume point.
 func TestResumeDecideNoJudgeLeavesToHuman(t *testing.T) {
+	t.Parallel()
 	h, _ := resumeHarness(t, VerdictResume, nil)
 	h.env.JudgeResume = nil
 	if _, err := Apply(context.Background(), h.env, []Action{resumeDecideAction()}); err != nil {
@@ -251,6 +256,7 @@ func checkResumeFault(t *testing.T, h *harness, fault string) {
 // A Besluit the forge refuses claims nothing, starts nothing and leaves label and board alone.
 // Red when apply executes before the post succeeded.
 func TestResumeDecidePostFailureClaimsNothing(t *testing.T) {
+	t.Parallel()
 	for _, verdict := range []ResumeVerdict{VerdictResume, VerdictResumeHuman} {
 		t.Run(string(verdict), func(t *testing.T) {
 			h, j := resumeHarness(t, verdict, nil)
@@ -275,6 +281,7 @@ func TestResumeDecidePostFailureClaimsNothing(t *testing.T) {
 // leaves Controller with needs_session (controllerRule sends it back to To do). Red when the label
 // goes first, so a failed board change strands the issue on To do without needs_session.
 func TestResumeDecideBoardFailureClaimsNothing(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name     string
 		fail     func(*fakeForge)
@@ -304,6 +311,7 @@ func TestResumeDecideBoardFailureClaimsNothing(t *testing.T) {
 // A busy workplace defers before the judge is asked: no Besluit, no row, no judge call. Red when
 // every busy tick posts another Besluit.
 func TestResumeDecideBusyWorkplaceDefers(t *testing.T) {
+	t.Parallel()
 	h, j := resumeHarness(t, VerdictResume, nil)
 	h.wp.sessions = []workplace.Session{{Key: "other", WorkspaceID: "ws-issue-7-x", State: "working", SessionID: "x"}}
 	res, err := Apply(context.Background(), h.env, []Action{resumeDecideAction()})
@@ -318,6 +326,7 @@ func TestResumeDecideBusyWorkplaceDefers(t *testing.T) {
 // The own work the returning session left in its workspace is what the resume continues on: it
 // starts there instead of asking for hands. Red when a resume start hands back its own work.
 func TestResumeDecideContinuesOnOwnWork(t *testing.T) {
+	t.Parallel()
 	h, _ := resumeHarness(t, VerdictResume, nil)
 	ws := workplace.Workspace{ID: "ws-issue-7-x", Path: "/forge/issue-7-x", Branch: "issue-7-x"}
 	h.wp.prepareErr = &workplace.OwnWorkError{Workspace: ws, Commits: 2}
@@ -332,6 +341,7 @@ func TestResumeDecideContinuesOnOwnWork(t *testing.T) {
 // gives it a stranger's return, leaves a text out or takes a later Handoff (one between the
 // Teruggegeven and the Onderzocht, or one after the Onderzocht).
 func TestResumeInputHasReturnedInvestigatedHandoff(t *testing.T) {
+	t.Parallel()
 	h, j := resumeHarness(t, VerdictResumeHuman, nil)
 	p := h.poster(applyRepo)
 	p.comments = slices.Insert(p.comments, 3, protocol.Comment{ID: 70, Author: "lh-bot", Body: "🤖 Handoff\nissue: #7\nnext: between"})
@@ -352,6 +362,7 @@ func TestResumeInputHasReturnedInvestigatedHandoff(t *testing.T) {
 // An Onderzocht that is no longer among the comments is an action error: nothing is posted,
 // claimed or started. Red when apply judges without the texts it decides on.
 func TestResumeDecideInvestigatedGone(t *testing.T) {
+	t.Parallel()
 	h, j := resumeHarness(t, VerdictResume, nil)
 	p := h.poster(applyRepo)
 	p.comments = p.comments[:3]
@@ -419,6 +430,7 @@ func claimClosed(t *testing.T, db *sql.DB, c runs.Claim, o runs.Outcome) {
 // which takes trigger answer too, and a merge row whose PR did not merge do not. Red when the
 // ceiling counts per Onderzocht instead of per issue, or a row of another kind resets it.
 func TestResumeCeilingEndToEnd(t *testing.T) {
+	t.Parallel()
 	answer := func(trigger, key, command string) runs.Claim {
 		return runs.Claim{SessionID: oldSession, Mode: modeResume, Trigger: rowTrigger(trigger), TriggerKey: key,
 			Command: command}

@@ -145,8 +145,22 @@ func TestGenerate_AllowlistExcludesPersonalData(t *testing.T) {
 }
 
 func TestGenerate_AllowlistSizes(t *testing.T) {
-	if len(allowedAttributes) != 20 || len(allowedResourceAttributes) != 6 {
-		t.Errorf("allowlists have %d and %d keys, want 20 and 6", len(allowedAttributes), len(allowedResourceAttributes))
+	if len(allowedAttributes) != 20 || len(allowedResourceAttributes) != 7 {
+		t.Errorf("allowlists have %d and %d keys, want 20 and 7", len(allowedAttributes), len(allowedResourceAttributes))
+	}
+}
+
+func TestStripKeepsLane(t *testing.T) {
+	out, _ := gen(t, Options{})
+	if !strings.Contains(out, `lighthouse\\.lane`) {
+		t.Error("lighthouse.lane is not in the generated strip allowlist")
+	}
+}
+
+func TestStripDropsToolDetails(t *testing.T) {
+	out, _ := gen(t, Options{})
+	if strings.Contains(out, "tool_parameters") {
+		t.Error("tool_parameters is in the generated config")
 	}
 }
 

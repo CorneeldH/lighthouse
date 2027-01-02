@@ -38,13 +38,22 @@ const reply = (body: unknown, status = 200) =>
 type Source = { slug: string; state: 'off' | 'failed' | 'loading' | 'ready'; refreshing: boolean; built_at?: string; error?: string }
 type Role = { ok: boolean; login: string; reason: string }
 type Finding = { rule: string; issue: number; repo: string; reason: string; fix: string }
-type Body = { answer_role?: Role; contradictions?: Finding[] | null; contradictions_unchecked?: Array<{ repo: string; rule: string; reason: string }> | null; needs_action: Array<{ repo: string }>; needs_session: Array<{ repo: string }>; needs_session_hidden?: Array<{ repo: string }>; sources?: Source[] }
+type Body = {
+  answer_role?: Role
+  contradictions?: Finding[] | null
+  contradictions_unchecked?: Array<{ repo: string; rule: string; reason: string }> | null
+  needs_action: Array<{ repo: string }>
+  needs_session: Array<{ repo: string }>
+  needs_action_blocked?: number
+  needs_session_blocked?: number
+  sources?: Source[]
+}
 
 // Answers as the server does: `sources` names every repo (by default every repo of the items,
 // ready), and a repo in ?hidden= is `off` and left out of the items.
 function answer(body: Body, url: string): Body {
   const hidden = new Set(new URL(url, 'http://x').searchParams.get('hidden')?.split(',') ?? [])
-  const repos = [...body.needs_action, ...body.needs_session, ...(body.needs_session_hidden ?? [])].map((i) => i.repo)
+  const repos = [...body.needs_action, ...body.needs_session].map((i) => i.repo)
   const sources = body.sources ?? [...new Set(repos)].sort().map((slug): Source => ({ slug, state: 'ready', refreshing: false }))
   const keep = <T extends { repo: string }>(items: T[] | undefined) => items?.filter((i) => !hidden.has(i.repo))
   return {
@@ -52,7 +61,8 @@ function answer(body: Body, url: string): Body {
     contradictions_unchecked: body.contradictions_unchecked,
     needs_action: keep(body.needs_action) ?? [],
     needs_session: keep(body.needs_session) ?? [],
-    needs_session_hidden: keep(body.needs_session_hidden),
+    needs_action_blocked: body.needs_action_blocked,
+    needs_session_blocked: body.needs_session_blocked,
     sources: sources.map((s) => (hidden.has(s.slug) ? { slug: s.slug, state: 'off', refreshing: false } : s)),
     answer_role: body.answer_role,
   }
@@ -78,13 +88,14 @@ const base = {
   answer_url: '',
   returned: '',
   blocked: false,
+  has_milestone: false,
   blocked_by: [],
   prio_weight: 0,
 }
 
 const region = (name: RegExp) => screen.getByRole('region', { name })
-const ACTION = /^Needs action$/
-const SESSION = /^Needs session$/
+const ACTION = /^Needs action now$/
+const SESSION = /^Needs session now$/
 
 async function loaded() {
   await waitFor(() => expect(screen.queryAllByText('Loading…')).toHaveLength(0))
@@ -225,6 +236,114 @@ describe('Stacks', () => {
   })
 })
 
+describe('Stacks blockade note', () => {
+  const NOTE = /verborgen door een blokkade/
+
+  it('names the stacks Needs action now and Needs session now', async () => {
+    stubInbox({ needs_action: [], needs_session: [] })
+    renderStacks()
+    await loaded()
+    expect(region(ACTION)).toBeTruthy()
+    expect(region(SESSION)).toBeTruthy()
+  })
+
+  it('shows the note under a stack that has items', async () => {
+    stubInbox({ needs_action: [{ ...base, title: 'Shown' }], needs_session: [], needs_action_blocked: 2 })
+    renderStacks()
+    await loaded()
+    expect(within(region(ACTION)).getByRole('link', { name: 'Shown' })).toBeTruthy()
+    expect(within(region(ACTION)).getByText('2 verborgen door een blokkade')).toBeTruthy()
+    expect(region(SESSION).textContent).not.toMatch(NOTE)
+  })
+
+  it('[UI-16] an empty stack with blocked issues shows the note instead of nothing', async () => {
+    stubInbox({ needs_action: [], needs_session: [], needs_session_blocked: 3, sources: [{ slug: 'o/r', state: 'ready', refreshing: false }] })
+    renderStacks()
+    await loaded()
+    expectEmptyState(region(SESSION), { what: /3 verborgen door een blokkade/, next: /blockade/ })
+    expect(region(SESSION).textContent).not.toMatch(/Nothing needs/)
+    expect(within(region(SESSION)).getAllByText(NOTE)).toHaveLength(1)
+    expectEmptyState(region(ACTION), { what: /Nothing needs your action/, next: /open question/ })
+  })
+
+  it('shows no milestone focus line any more', async () => {
+    stubInbox({ needs_action: [], needs_session: [{ ...base }], needs_session_blocked: 1 })
+    renderStacks()
+    await loaded()
+    expect(screen.queryByText(/milestone focus|in focus/)).toBeNull()
+  })
+})
+
+describe('Stacks milestone and priority filters', () => {
+  const segment = (group: string, name: string) => within(screen.getByRole('group', { name: group })).getByRole('button', { name })
+  const urls = (fetch: ReturnType<typeof stubInbox>) => fetch.mock.calls.map((c) => c[0] as string)
+
+  it('shows both filters with All on, also with one repo, and asks without filter', async () => {
+    const fetch = stubInbox({ needs_action: [], needs_session: [] })
+    renderStacks()
+    await loaded()
+    for (const group of ['Milestone', 'Priority']) {
+      expect(segment(group, 'All').getAttribute('aria-pressed')).toBe('true')
+      expect(segment(group, 'Yes').getAttribute('aria-pressed')).toBe('false')
+      expect(segment(group, 'No').getAttribute('aria-pressed')).toBe('false')
+    }
+    expect(urls(fetch)).toEqual(['/api/inbox'])
+  })
+
+  it('a filter set sends milestone=yes and priority=no and shows the filtered answer', async () => {
+    stubInbox({ needs_action: [], needs_session: [{ ...base, title: 'Any' }] })
+    renderStacks()
+    await screen.findByRole('link', { name: 'Any' })
+    const fetch = stubInbox({ needs_action: [], needs_session: [{ ...base, number: 2, title: 'Filtered', has_milestone: true }] })
+    fireEvent.click(segment('Milestone', 'Yes'))
+    await screen.findByRole('link', { name: 'Filtered' })
+    fireEvent.click(segment('Priority', 'No'))
+    await waitFor(() => expect(urls(fetch)).toContain('/api/inbox?milestone=yes&priority=no'))
+    expect(segment('Milestone', 'Yes').getAttribute('aria-pressed')).toBe('true')
+    expect(segment('Priority', 'No').getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('[UI-15] a filter change hides the earlier answer behind the loading state until the filtered one arrives', async () => {
+    stubInbox({ needs_action: [], needs_session: [{ ...base, title: 'Unfiltered', has_milestone: false }], needs_session_blocked: 2 })
+    renderStacks()
+    await screen.findByRole('link', { name: 'Unfiltered' })
+    let answer: (r: Response) => void = () => {}
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(() => new Promise<Response>((r) => (answer = r))))
+    fireEvent.click(segment('Milestone', 'Yes'))
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Unfiltered' })).toBeNull())
+    for (const name of [ACTION, SESSION]) {
+      expect(within(region(name)).getByText('Loading…')).toBeTruthy()
+      expect(within(region(name)).queryByTitle(/items?$/)).toBeNull()
+      expect(region(name).textContent).not.toMatch(/verborgen door een blokkade|Nothing/)
+    }
+    const body = { needs_action: [], needs_session: [{ ...base, number: 2, title: 'Filtered', has_milestone: true }], sources: [{ slug: 'o/r', state: 'ready', refreshing: false }] }
+    answer(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    await screen.findByRole('link', { name: 'Filtered' })
+    expect(screen.queryAllByText('Loading…')).toHaveLength(0)
+  })
+
+  it('the filters stay after a reload', async () => {
+    stubInbox({ needs_action: [], needs_session: [] })
+    renderStacks()
+    await loaded()
+    fireEvent.click(segment('Priority', 'Yes'))
+    cleanup()
+    const fetch = stubInbox({ needs_action: [], needs_session: [] })
+    renderStacks()
+    await loaded()
+    expect(segment('Priority', 'Yes').getAttribute('aria-pressed')).toBe('true')
+    expect(urls(fetch)).toEqual(['/api/inbox?priority=yes'])
+  })
+
+  it('[UI-16] a stack the filters emptied points at the filters', async () => {
+    stubInbox({ needs_action: [], needs_session: [], sources: [{ slug: 'o/r', state: 'ready', refreshing: false }] })
+    renderStacks()
+    await loaded()
+    fireEvent.click(segment('Milestone', 'No'))
+    await waitFor(() => expectEmptyState(region(ACTION), { what: /Milestone and Priority filters/, next: /All/ }))
+  })
+})
+
 describe('Stacks repo filter', () => {
   const two = {
     needs_action: [{ ...base, repo: 'o/a', number: 1, title: 'A action' }],
@@ -272,6 +391,18 @@ describe('Stacks repo filter', () => {
     fireEvent.click(chip('o/a'))
     expectEmptyState(region(ACTION), { what: /Nothing in the selected repos/, next: /Repos filter/ })
     expect(region(ACTION).textContent).not.toMatch(/Nothing needs/)
+  })
+
+  it('the only repo, stored as hidden, keeps its chip so it can be switched back on', async () => {
+    localStorage.setItem('lighthouse.repos', JSON.stringify({ hidden: ['o/a'] }))
+    stubInbox({ needs_action: [], needs_session: [{ ...base, repo: 'o/a', number: 2, title: 'A session' }], needs_session_blocked: 2 })
+    renderStacks()
+    await loaded()
+    expect(chip('o/a').getAttribute('aria-pressed')).toBe('false')
+    fireEvent.click(chip('o/a'))
+    // Back on, the one repo needs no filter any more; its issues and its count come back.
+    expect(await within(region(SESSION)).findByRole('link', { name: 'A session' })).toBeTruthy()
+    expect(await within(region(SESSION)).findByText('2 verborgen door een blokkade')).toBeTruthy()
   })
 
   it('a repo stored as hidden that has no items any more does not hide a new repo', async () => {
@@ -410,118 +541,52 @@ describe('InboxTab', () => {
   })
 })
 
-describe('Needs session outside the milestone focus', () => {
-  const session = (repo: string, number: number, title: string) => ({ ...base, repo, number, title })
+describe('Contradictions', () => {
+  const f = { rule: 'blocker-open', issue: 9, repo: 'o/r', reason: 'De blocker is dicht.', fix: 'lighthouse unblock 9' }
 
-  it('counts what the focus leaves out under the stack', async () => {
-    stubInbox({ needs_action: [], needs_session: [session('o/a', 1, 'In focus')], needs_session_hidden: [{ repo: 'o/a', count: 4 }] })
+  it('shows a finding with its issue, rule, reason and a copyable fix, as the third panel next to Needs session', async () => {
+    stubInbox({ needs_action: [], needs_session: [{ ...base }], contradictions: [f] })
     renderStacks()
     await loaded()
-    expect(within(region(SESSION)).getByText(/^4 more outside the milestone focus/)).toBeTruthy()
-    expect(within(region(SESSION)).getByTitle('1 item')).toBeTruthy()
+    const stack = region(/^Contradictions$/)
+    expect(within(stack).getByRole('link', { name: 'o/r#9' })).toBeTruthy()
+    expect(within(stack).getByText('blocker-open')).toBeTruthy()
+    expect(within(stack).getByText('De blocker is dicht.')).toBeTruthy()
+    expect(within(stack).getByText('lighthouse unblock 9').tagName).toBe('CODE')
+    expect(within(stack).getByRole('button', { name: 'Copy command' })).toBeTruthy()
   })
 
-  it('shows no note when nothing is left out', async () => {
-    stubInbox({ needs_action: [], needs_session: [session('o/a', 1, 'In focus')], needs_session_hidden: [] })
+  it('shows no code block for a finding without a fix', async () => {
+    stubInbox({ needs_action: [], needs_session: [{ ...base }], contradictions: [{ ...f, fix: '' }] })
     renderStacks()
     await loaded()
-    expect(within(region(SESSION)).queryByText(/outside the milestone focus/)).toBeNull()
+    const stack = region(/^Contradictions$/)
+    expect(within(stack).queryByRole('button', { name: 'Copy command' })).toBeNull()
+    expect(stack.querySelector('code')).toBeNull()
   })
 
-  it('[UI-16] a stack the focus emptied says so, never that nothing needs a session', async () => {
-    stubInbox({ needs_action: [], needs_session: [], needs_session_hidden: [{ repo: 'o/a', count: 2 }] })
+  it('renders nothing without findings, also with null arrays', async () => {
+    stubInbox({ needs_action: [], needs_session: [], contradictions: null, contradictions_unchecked: null })
     renderStacks()
     await loaded()
-    expectEmptyState(region(SESSION), { what: /milestones in focus/, next: /priority/ })
-    expect(region(SESSION).textContent).not.toMatch(/^Nothing needs a session\.$/m)
+    expect(screen.queryByRole('region', { name: /^Contradictions$/ })).toBeNull()
+    expect(screen.queryByText(/niet gecontroleerd/)).toBeNull()
   })
 
-  it('the repo filter offers a repo with only hidden issues and leaves its count out when off', async () => {
-    stubInbox({
-      needs_action: [],
-      needs_session: [session('o/a', 1, 'A')],
-      needs_session_hidden: [
-        { repo: 'o/a', count: 1 },
-        { repo: 'o/b', count: 3 },
-      ],
-    })
+  it('shows an unchecked rule as a line without a stack', async () => {
+    stubInbox({ needs_action: [], needs_session: [{ ...base }], contradictions_unchecked: [{ repo: 'o/r', rule: 'blocker-open', reason: 'forge onbereikbaar' }] })
     renderStacks()
     await loaded()
-    expect(within(region(SESSION)).getByText(/^4 more/)).toBeTruthy()
-    fireEvent.click(within(screen.getByRole('group', { name: 'Repos' })).getByRole('button', { name: 'o/b' }))
-    expect(within(region(SESSION)).getByText(/^1 more/)).toBeTruthy()
+    expect(screen.getByText(/niet gecontroleerd: blocker-open — forge onbereikbaar/)).toBeTruthy()
+    expect(screen.queryByRole('region', { name: /^Contradictions$/ })).toBeNull()
   })
 
-  it('the only repo, stored as hidden, keeps its chip so it can be switched back on', async () => {
+  it('hides the findings of a repo that is switched off', async () => {
+    stubInbox({ needs_action: [{ ...base, repo: 'o/a' }, { ...base, repo: 'o/b' }], needs_session: [], contradictions: [{ ...f, repo: 'o/a' }] })
     localStorage.setItem('lighthouse.repos', JSON.stringify({ hidden: ['o/a'] }))
-    stubInbox({ needs_action: [], needs_session: [], needs_session_hidden: [{ repo: 'o/a', count: 2 }] })
     renderStacks()
     await loaded()
-    fireEvent.click(within(screen.getByRole('group', { name: 'Repos' })).getByRole('button', { name: 'o/a' }))
-    expect(await within(region(SESSION)).findByText(/^2 more outside the milestone focus/)).toBeTruthy()
-    expectEmptyState(region(SESSION), { what: /milestones in focus/, next: /priority/ })
-  })
-
-  it('[UI-16] a selected repo with only issues outside the focus gets the focus text, not the filter text', async () => {
-    stubInbox({
-      needs_action: [],
-      needs_session: [session('o/b', 2, 'B')],
-      needs_session_hidden: [{ repo: 'o/a', count: 3 }],
-    })
-    renderStacks()
-    await loaded()
-    fireEvent.click(within(screen.getByRole('group', { name: 'Repos' })).getByRole('button', { name: 'o/b' }))
-    expectEmptyState(region(SESSION), { what: /milestones in focus/, next: /priority/ })
-    expect(region(SESSION).textContent).not.toMatch(/Nothing in the selected repos/)
-  })
-
-  describe('Contradictions', () => {
-    const f = { rule: 'blocker-open', issue: 9, repo: 'o/r', reason: 'De blocker is dicht.', fix: 'lighthouse unblock 9' }
-
-    it('shows a finding with its issue, rule, reason and a copyable fix, as the third panel next to Needs session', async () => {
-      stubInbox({ needs_action: [], needs_session: [{ ...base }], contradictions: [f] })
-      renderStacks()
-      await loaded()
-      const stack = region(/^Contradictions$/)
-      expect(within(stack).getByRole('link', { name: 'o/r#9' })).toBeTruthy()
-      expect(within(stack).getByText('blocker-open')).toBeTruthy()
-      expect(within(stack).getByText('De blocker is dicht.')).toBeTruthy()
-      expect(within(stack).getByText('lighthouse unblock 9').tagName).toBe('CODE')
-      expect(within(stack).getByRole('button', { name: 'Copy command' })).toBeTruthy()
-    })
-
-    it('shows no code block for a finding without a fix', async () => {
-      stubInbox({ needs_action: [], needs_session: [{ ...base }], contradictions: [{ ...f, fix: '' }] })
-      renderStacks()
-      await loaded()
-      const stack = region(/^Contradictions$/)
-      expect(within(stack).queryByRole('button', { name: 'Copy command' })).toBeNull()
-      expect(stack.querySelector('code')).toBeNull()
-    })
-
-    it('renders nothing without findings, also with null arrays', async () => {
-      stubInbox({ needs_action: [], needs_session: [], contradictions: null, contradictions_unchecked: null })
-      renderStacks()
-      await loaded()
-      expect(screen.queryByRole('region', { name: /^Contradictions$/ })).toBeNull()
-      expect(screen.queryByText(/niet gecontroleerd/)).toBeNull()
-    })
-
-    it('shows an unchecked rule as a line without a stack', async () => {
-      stubInbox({ needs_action: [], needs_session: [{ ...base }], contradictions_unchecked: [{ repo: 'o/r', rule: 'blocker-open', reason: 'forge onbereikbaar' }] })
-      renderStacks()
-      await loaded()
-      expect(screen.getByText(/niet gecontroleerd: blocker-open — forge onbereikbaar/)).toBeTruthy()
-      expect(screen.queryByRole('region', { name: /^Contradictions$/ })).toBeNull()
-    })
-
-    it('hides the findings of a repo that is switched off', async () => {
-      stubInbox({ needs_action: [{ ...base, repo: 'o/a' }, { ...base, repo: 'o/b' }], needs_session: [], contradictions: [{ ...f, repo: 'o/a' }] })
-      localStorage.setItem('lighthouse.repos', JSON.stringify({ hidden: ['o/a'] }))
-      renderStacks()
-      await loaded()
-      expect(screen.queryByRole('region', { name: /^Contradictions$/ })).toBeNull()
-    })
+    expect(screen.queryByRole('region', { name: /^Contradictions$/ })).toBeNull()
   })
 })
 

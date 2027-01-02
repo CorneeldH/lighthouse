@@ -11,6 +11,7 @@ import (
 // A non-parked resume (answer, handoff) takes a new slot: its previous run is closed. Counting
 // only starts as admitted fails this test.
 func TestBrakeResumeCountsForSlots(t *testing.T) {
+	t.Parallel()
 	gib := 32.0
 	b := &Brake{
 		UsageMeasured: true, HaltPctSession: 85, HaltPctWeek: 90,
@@ -31,6 +32,7 @@ func TestBrakeResumeCountsForSlots(t *testing.T) {
 // A parked (usage) resume skips slots and software and is not counted in them, but it counts
 // for memory. Breaking the parked skip or the admitted exclusion fails this test.
 func TestBrakeParkedResume(t *testing.T) {
+	t.Parallel()
 	gib := 32.0
 	b := &Brake{
 		UsageMeasured: true, HaltPctSession: 85, HaltPctWeek: 90,
@@ -57,6 +59,7 @@ func TestBrakeParkedResume(t *testing.T) {
 // A node whose markers could not be read this tick takes no start and no resume: its parked runs
 // are not counted, so its occupancy is unknown. Another node with free slots still takes one.
 func TestBrakeClosesNodeWithUnmeasuredMarkers(t *testing.T) {
+	t.Parallel()
 	// lighthouse run (Manual) skips memory, slots and software, but not an unknown occupancy.
 	for _, manual := range []bool{false, true} {
 		t.Run(fmt.Sprintf("manual %t", manual), func(t *testing.T) { testBrakeClosesNodeWithUnmeasuredMarkers(t, manual) })
@@ -92,6 +95,7 @@ func testBrakeClosesNodeWithUnmeasuredMarkers(t *testing.T, manual bool) {
 // node, on a node outside Nodes, or of a run that is not software frees nothing for the start.
 // Testing the starts against b instead of the freed copy fails host, software and node.
 func TestBrakeFreedSlotAdmitsStart(t *testing.T) {
+	t.Parallel()
 	nodeA := NodeSlots{Name: "a", Slots: 1, InUse: 1}
 	cases := []struct {
 		name   string
@@ -150,6 +154,7 @@ func TestBrakeFreedSlotAdmitsStart(t *testing.T) {
 // A close that frees a slot the brake never counted (in_use 0) does not push a counter below
 // zero: otherwise five starts would pass four slots. Removing the clamp in freed fails this test.
 func TestBrakeFreedNeverBelowZero(t *testing.T) {
+	t.Parallel()
 	b := openBrake()
 	ps := []planned{{Action: Action{Kind: KindClose, Repo: "o/a", Issue: 1, RunID: 9}, frees: true, software: true}}
 	for i := 2; i <= 6; i++ {
@@ -170,6 +175,7 @@ func TestBrakeFreedNeverBelowZero(t *testing.T) {
 // max_software software starts through, a close on a node at its in_use 0 lets that node's slots
 // through, not one more. Removing the clamp on SoftwareInUse or on the node's InUse fails this.
 func TestBrakeFreedNeverBelowZeroSoftwareAndNode(t *testing.T) {
+	t.Parallel()
 	closing := planned{Action: Action{Kind: KindClose, Repo: "o/a", Issue: 1, RunID: 9}, frees: true}
 	cases := []struct {
 		name   string
@@ -213,6 +219,7 @@ func TestBrakeFreedNeverBelowZeroSoftwareAndNode(t *testing.T) {
 // freed works on a copy: b stays the measurement of this tick, its Nodes map included. Copying
 // the Brake without its own Nodes map fails this test.
 func TestBrakeFreedKeepsMeasurement(t *testing.T) {
+	t.Parallel()
 	b := openBrake()
 	b.InUse = 2
 	b.Nodes = map[string]NodeSlots{"node-a": {Name: "a", Slots: 1, InUse: 1}}
@@ -229,6 +236,7 @@ func TestBrakeFreedKeepsMeasurement(t *testing.T) {
 // limit, while an ordinary run of the same node and profile still counts. Counting by node and
 // profile alone fails this test.
 func TestPushRowNotCounted(t *testing.T) {
+	t.Parallel()
 	b := &Brake{Nodes: map[string]NodeSlots{"node-a": {Name: "a", Slots: 1}}}
 	b.CountRun("", ProfileSoftware, "push-workflows")
 	b.CountRun("node-a", ProfileSoftware, "push-workflows")
@@ -245,6 +253,7 @@ func TestPushRowNotCounted(t *testing.T) {
 // and a closed usage brake defers it, as for an ordinary handoff start (spec §2). A start next
 // to it still meets every brake.
 func TestPushBrakeGroupIgnoresSlotsButHonoursPause(t *testing.T) {
+	t.Parallel()
 	push := planned{Action: Action{Kind: KindPush, Repo: "o/a", Issue: 1}, software: true}
 	start := planned{Action: Action{Kind: KindStart, Repo: "o/b", Issue: 2}}
 	low, reserve := 2.0, 10.0
@@ -282,6 +291,7 @@ func TestPushBrakeGroupIgnoresSlotsButHonoursPause(t *testing.T) {
 }
 
 func TestBrakeSetsBrakedOnPushRecover(t *testing.T) {
+	t.Parallel()
 	rec := planned{Action: Action{Kind: KindPushRecover, Repo: "o/a", Issue: 1}}
 	push := planned{Action: Action{Kind: KindPush, Repo: "o/a", Issue: 2}}
 	closed := (&Brake{UsageMeasured: true, SessionPct: 99, HaltPctSession: 90}).UsageClosed()
@@ -308,6 +318,7 @@ func TestBrakeSetsBrakedOnPushRecover(t *testing.T) {
 }
 
 func TestUsageClosedNamesError(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		b    Brake
@@ -341,6 +352,7 @@ func ptrFloat(v float64) *float64 { return &v }
 // A start defers on PSI full avg60 at or above the limit, however much MemAvailable is free.
 // Dropping the check, or comparing with > instead of >=, fails this test.
 func TestBrakeMemPressure(t *testing.T) {
+	t.Parallel()
 	start := planned{Action: Action{Kind: KindStart, Repo: "o/a", Issue: 1}}
 	got := pressureBrake(ptrFloat(10.1), 5.0).apply([]planned{start})
 	if len(got) != 1 || got[0].Kind != KindDefer ||
@@ -350,6 +362,7 @@ func TestBrakeMemPressure(t *testing.T) {
 }
 
 func TestBrakeMemPressureCases(t *testing.T) {
+	t.Parallel()
 	start := planned{Action: Action{Kind: KindStart, Repo: "o/a", Issue: 1}}
 	const nodeName = "node-a"
 	nodeStart := planned{Action: Action{Kind: KindStart, Repo: "o/a", Issue: 1}, node: nodeName}
@@ -388,6 +401,7 @@ func TestBrakeMemPressureCases(t *testing.T) {
 
 // A close is not a start: it passes while a pressure brake (memory or CPU) is closed.
 func TestBrakeMemPressureLetsCloseThrough(t *testing.T) {
+	t.Parallel()
 	closing := planned{Action: Action{Kind: KindClose, Repo: "o/a", Issue: 1, RunID: 9}, frees: true}
 	for _, b := range []*Brake{pressureBrake(ptrFloat(50), 5.0), cpuBrake(ptrFloat(50), cpuLimit)} {
 		got := b.apply([]planned{closing})
@@ -415,6 +429,7 @@ func cpuBrake(pct *float64, limit float64) *Brake {
 
 // A start defers on CPU PSI some avg60 at or above the limit; the 11:44 figures of #1184 stay open.
 func TestBrakeCPUPressure(t *testing.T) {
+	t.Parallel()
 	const nodeName = "node-a"
 	start := planned{Action: Action{Kind: KindStart, Repo: "o/a", Issue: 1}}
 	resume := planned{Action: Action{Kind: KindResume, Repo: "o/a", Issue: 1, Trigger: triggerUsage}, holdsSlot: true}
@@ -473,6 +488,7 @@ func slotBrake(slots, inUse int) *Brake {
 // starts it already admitted this tick.
 // A start that must keep one slot free for milestone work defers on the last free slot.
 func TestBrakeMilestoneReserve(t *testing.T) {
+	t.Parallel()
 	const (
 		nodeName     = "node-a"
 		nodeLabel    = "a"

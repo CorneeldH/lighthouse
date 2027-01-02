@@ -4,6 +4,7 @@ summary: "This repo as a fast loop for agents: CI and its domains, the dogfood c
 packages:
   - ci/changelog
   - ci/domains
+  - ci/guidepin
   - ci/loop_roadmap
   - e2e
   - internal/architecture
@@ -52,6 +53,7 @@ paths:
 |---|---|
 | [ci/changelog](../../ci/changelog) | Command changelog parses changelog fragments in `changelog.d/*.md` and checks that a PR adds one. |
 | [ci/domains](../../ci/domains) | Command domains sorts changed paths into the domains web, pack-python and go, for the jobs of CI. |
+| [ci/guidepin](../../ci/guidepin) | Command guidepin pins the install guide of the site to a release. |
 | [ci/loop_roadmap](../../ci/loop_roadmap) | Command loop_roadmap checks that the roadmap layer of the loop map matches the issues labelled `loop`. |
 | [e2e](../../e2e) | Package e2e proves the DoD of M0 (a) on a fresh repository: `lighthouse init --yes` installs main-commit-gate, the command registered in .claude/settings.json (`run.sh main-commit-gate`, which runs the lighthouse on the PATH: the binary built here) blocks a commit on main, and `lighthouse init --upgrade` right after gives an empty diff. |
 | [internal/architecture](../../internal/architecture) | Package architecture generates and checks the architecture docs: one system doc and one doc per area, whose code-derived parts come from the code itself. |
@@ -90,10 +92,8 @@ Meta is this repository itself, as the fastest loop for agents and as dogfood. A
 
 ## Main flows
 
-- **CI per domain.** `ci/domains` sorts the changed paths of a PR into the domains web,
-  pack-python and go; `.github/workflows/ci.yml` starts only the jobs of the touched domains. `web/package.json` also starts go, so a bump of a pin shared with the ESLint measurement set is red until `internal/complexity/eslint/measure/` follows (`internal/complexity/nodeinstall_test.go:TestMeasureSetPinsMatchWeb`).
-- **Changelog and release notes.** Every PR adds a fragment to `changelog.d/`; `ci/changelog`
-  checks that, assembles the notes and drives the release train.
+- **CI per domain.** `ci/domains` sorts the changed paths of a PR into the domains web, pack-python and go; `.github/workflows/ci.yml` starts only the jobs of the touched domains. `web/package.json` also starts go, so a bump of a pin shared with the ESLint measurement set is red until `internal/complexity/eslint/measure/` follows (`internal/complexity/nodeinstall_test.go:TestMeasureSetPinsMatchWeb`).
+- **Changelog and release notes.** Every PR adds a fragment to `changelog.d/`; `ci/changelog` checks that, assembles the notes and drives the release train; `ci/changelog split` cuts a release branch `release/v0.JJWW` per ISO week (see [releasing.md](../releasing.md)).
 - **Literal lists.** `ci/literal-grep.sh` refuses a literal from `ci/literal-denylist.txt`
   (such as the owner name) in `pack/`; `ci/literal-allowlist.txt` lets through one exact line
   per entry, `<path>:<line text>`. A pack skill that links an absolute docs URL, such as the
@@ -149,8 +149,9 @@ Meta is this repository itself, as the fastest loop for agents and as dogfood. A
   `TMPDIR` and `GOTMPDIR` (a symlink whose name holds a space and a backslash), so a path error
   that shows only on macOS or Windows turns red on Linux, on the PR (`go-race`: after the merge),
   `internal/repopins/workflows_test.go:TestCIGoTestStepsRunUnderAHostileTmpdir`, `TestGoRaceWorkflowRunsRaceOnMain`.
-- `go-test` on a PR runs without `-race`; `go-race.yml` runs `go test -race -shuffle=on ./...`
-  after every push to `main` and holds up no PR. Measured on #1175: `go-test` takes 151 s without
+- `go-test` on a PR runs without `-race`; `go-race.yml` runs `go test -race -shuffle=on -timeout 20m ./...`
+  after every push to `main` and holds up no PR. The tests of `internal/dispatch` run with `t.Parallel()`,
+  except those that set an environment variable or the working directory (#1393). Measured on #1175: `go-test` takes 151 s without
   `-race`, against 509 to 879 s with it. `secret-scan`, `canary`, `go-e2e` and the local gate keep
   `-race`, so nothing is tested less (N3 of `docs/developer/areas/meta.md`),
   `internal/repopins/workflows_test.go:TestCIPRGoTestRunsWithoutRace` and `TestGoRaceWorkflowRunsRaceOnMain`.

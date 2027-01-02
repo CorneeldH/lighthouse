@@ -22,6 +22,7 @@ func parkedControllerInput(t *testing.T) Input {
 // A parked Controller item with an active blocker is held, never parked again and never started.
 // Making parkOrHold park again turns this red.
 func TestParkedControllerItemIsHeldNotParkedAgain(t *testing.T) {
+	t.Parallel()
 	in := parkedControllerInput(t)
 	if got := kinds(Decide(in)); !reflect.DeepEqual(got, []Kind{KindHold}) {
 		t.Errorf("Decide = %v, want one hold", got)
@@ -31,6 +32,7 @@ func TestParkedControllerItemIsHeldNotParkedAgain(t *testing.T) {
 // Once the blocker is done the item is unparked in place (Kept) and nothing starts in the same
 // tick. Dropping the parkedOnController rule turns this red.
 func TestParkedControllerItemUnparksWhenBlockerDone(t *testing.T) {
+	t.Parallel()
 	in := parkedControllerInput(t)
 	item7(&in).BlockedBy = []forge.Blocker{{Repo: "o/r", Issue: 5, State: "CLOSED"}}
 	got := Decide(in)
@@ -42,6 +44,7 @@ func TestParkedControllerItemUnparksWhenBlockerDone(t *testing.T) {
 // With the label gone the last Handoff starts: the tick after the unpark. Pins that the label is
 // the only thing between the unpark and the start.
 func TestAfterUnparkHandoffStarts(t *testing.T) {
+	t.Parallel()
 	in := loadInput(t, "handoff-start")
 	if item7(&in).Status != statusController {
 		t.Fatalf("fixture premise: status %q, want Controller", item7(&in).Status)
@@ -55,6 +58,7 @@ func TestAfterUnparkHandoffStarts(t *testing.T) {
 // nothing for it, no unpark and no start, while blocked_external stands. Before the hold the
 // item fell through to the start with both labels on.
 func TestParkedControllerItemWithBlockedExternalIsLeftAlone(t *testing.T) {
+	t.Parallel()
 	in := parkedControllerInput(t)
 	item7(&in).BlockedBy = []forge.Blocker{{Repo: "o/r", Issue: 5, State: "CLOSED"}}
 	item7(&in).Labels = []string{"blocked_issue", "blocked_external"}
@@ -65,6 +69,7 @@ func TestParkedControllerItemWithBlockedExternalIsLeftAlone(t *testing.T) {
 
 // needsHuman stays first in controllerRule: a needs_* item goes to To do, not unparked.
 func TestParkedControllerWithNeedsActionGoesToToDo(t *testing.T) {
+	t.Parallel()
 	in := parkedControllerInput(t)
 	item7(&in).BlockedBy = []forge.Blocker{{Repo: "o/r", Issue: 5, State: "CLOSED"}}
 	item7(&in).Labels = []string{"blocked_issue", "needs_action"}

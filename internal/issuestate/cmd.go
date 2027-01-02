@@ -312,7 +312,7 @@ func (o LabelOptions) wait(key string) (waitdate.Wait, bool, error) {
 // Label sets blocking label keyArg on issue nrArg with the rank rule. With --until or --check-on
 // on blocked_external it also posts the wait marker comment, unless blocked_issue keeps
 // blocked_external off; an invalid option is exit 2 before any forge call. A needs_action that a
-// check_on fire set is not saved (planWait).
+// check_on fire set is removed by the new block (planWait).
 func Label(ctx context.Context, env Env, nrArg, keyArg string, opt LabelOptions, out io.Writer) int {
 	nr, ok := parse(nrArg, keyArg, true, out)
 	if !ok {
@@ -393,9 +393,9 @@ func GiveBack(ctx context.Context, env Env, nrArg, keyArg string, out io.Writer)
 	return 0
 }
 
-// RestoreAction puts back the needs_action a block saved on issue nrArg (Restore):
-// `restore: #<nr> needs_action terug`, or `restore: #<nr> niets te doen` when there is nothing
-// to restore.
+// RestoreAction converts a legacy open marker on issue nrArg to the needs_action label (Restore):
+// `restore: #<nr> needs_action terug`, or `restore: #<nr> niets te doen` when there is no open
+// marker.
 func RestoreAction(ctx context.Context, env Env, nrArg string, out io.Writer) int {
 	nr, ok := parse(nrArg, "", false, out)
 	if !ok {

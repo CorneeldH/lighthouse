@@ -25,6 +25,7 @@ func placementCtx(labels []string, history []runs.Row) issueCtx {
 }
 
 func TestPlacement(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name        string
 		prefix      string
@@ -59,6 +60,7 @@ func TestPlacement(t *testing.T) {
 // A repo that had location_prefix before [controller.locations] existed keeps dispatching on
 // upgrade: without the table a location label is ignored, two labels included.
 func TestPlacementWithoutLocationsIgnoresLabels(t *testing.T) {
+	t.Parallel()
 	for _, locations := range []map[string]string{nil, {}} {
 		for _, labels := range [][]string{{"1-loc:mac"}, {"1-loc:beelink"}, {"1-loc:mac", "1-loc:container"}} {
 			c := placementCtx(labels, nil)
@@ -75,6 +77,7 @@ func TestPlacementWithoutLocationsIgnoresLabels(t *testing.T) {
 // A label that changes during a run moves neither the run nor its resume: the session goes on
 // where it started.
 func TestPlacementResumeKeepsNode(t *testing.T) {
+	t.Parallel()
 	history := []runs.Row{{ID: 1, Issue: 7, SessionID: "s1", TriggerKey: "start:7", Profile: "mac", Node: "node-a"}}
 	c := placementCtx([]string{"1-loc:container"}, history)
 	profile, node, deferReason := c.placement(Action{Kind: KindResume, SessionID: "s1", TriggerKey: "answer:5"})
@@ -85,6 +88,7 @@ func TestPlacementResumeKeepsNode(t *testing.T) {
 
 // A resume does not wait for a label that has become unknown or double.
 func TestPlacementResumeIgnoresBadLabels(t *testing.T) {
+	t.Parallel()
 	history := []runs.Row{{ID: 1, Issue: 7, SessionID: "s1", TriggerKey: "start:7", Profile: "mac", Node: "node-a"}}
 	c := placementCtx([]string{"1-loc:mac", "1-loc:beelink"}, history)
 	profile, node, deferReason := c.placement(Action{Kind: KindResume, SessionID: "s1", TriggerKey: "answer:5"})
@@ -95,6 +99,7 @@ func TestPlacementResumeIgnoresBadLabels(t *testing.T) {
 
 // The second attempt of a trigger goes where the failed first start went.
 func TestPlacementRetryKeepsNode(t *testing.T) {
+	t.Parallel()
 	history := []runs.Row{
 		{ID: 1, Issue: 7, SessionID: "s1", TriggerKey: "start:7", Profile: "mac", Node: "node-a", Outcome: runs.StartFailed},
 	}
@@ -107,6 +112,7 @@ func TestPlacementRetryKeepsNode(t *testing.T) {
 
 // A trigger key of another issue is another trigger.
 func TestPlacementRetryOtherIssue(t *testing.T) {
+	t.Parallel()
 	history := []runs.Row{{ID: 1, Issue: 8, SessionID: "s1", TriggerKey: "start:7", Profile: "mac", Node: "node-a"}}
 	c := placementCtx(nil, history)
 	profile, node, _ := c.placement(Action{Kind: KindStart, TriggerKey: "start:7"})
@@ -118,6 +124,7 @@ func TestPlacementRetryOtherIssue(t *testing.T) {
 // A planned start with a placement defer is a defer; for a fix-pr start the deferral still
 // counts as wanted, which fixpr-placement-defer-stays-open.json covers through Decide.
 func TestPlannedPlacementDefer(t *testing.T) {
+	t.Parallel()
 	c := placementCtx([]string{"1-loc:beelink"}, nil)
 	c.base = Action{Repo: "o/r", Issue: 7}
 	p := c.planned(Action{Kind: KindStart, Repo: "o/r", Issue: 7, Trigger: triggerFixPR}, c.now)

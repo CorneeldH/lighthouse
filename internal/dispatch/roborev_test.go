@@ -23,6 +23,7 @@ func marker(sha string) string { return "<!-- roborev-verwerkt: " + sha + " -->\
 type rc struct{ author, body string }
 
 func TestRoborevState(t *testing.T) {
+	t.Parallel()
 	const bot = "github-actions[bot]"
 	const fix = "Changes require fixes"
 	combined := "<!-- roborev-pr-comment -->\n## roborev: Combined Review (`abc1234def`)\n\n" + fix
@@ -70,6 +71,7 @@ func TestRoborevState(t *testing.T) {
 }
 
 func TestRoborevStaleMarkerStaysOpen(t *testing.T) {
+	t.Parallel()
 	srv, c := client(t)
 	srv.Roles = map[string]string{"owner": "admin"}
 	srv.Comments = map[int][]map[string]any{12: {
@@ -88,6 +90,7 @@ func TestRoborevStaleMarkerStaysOpen(t *testing.T) {
 }
 
 func TestRoborevStateRoleErrorFails(t *testing.T) {
+	t.Parallel()
 	srv, c := client(t)
 	srv.RoleStatus = http.StatusInternalServerError
 	srv.Comments = map[int][]map[string]any{12: {
@@ -118,6 +121,7 @@ func botComments(bodies ...string) []protocol.Comment {
 }
 
 func TestRoborevRoundsParsesEachReview(t *testing.T) {
+	t.Parallel()
 	rounds, readable := roborevRounds(append(
 		[]protocol.Comment{{Author: "owner", Body: "hallo"}},
 		botComments(ciReview("aaa1111", "a.go:3: x", "b.go:4: y"), ciReview("bbb2222", "a.go:9: z"))...))
@@ -134,6 +138,7 @@ func TestRoborevRoundsParsesEachReview(t *testing.T) {
 }
 
 func TestRoborevRoundsSameSHAIsOneRound(t *testing.T) {
+	t.Parallel()
 	rounds, readable := roborevRounds(botComments(ciReview("aaa1111", "a.go:3: x"), ciReview("aaa1111", "a.go:3: x")))
 	if !readable || len(rounds) != 1 {
 		t.Errorf("readable %v, rounds %+v, want one round", readable, rounds)
@@ -141,6 +146,7 @@ func TestRoborevRoundsSameSHAIsOneRound(t *testing.T) {
 }
 
 func TestRoborevRoundsShortAndLongSHAIsOneRound(t *testing.T) {
+	t.Parallel()
 	rounds, readable := roborevRounds(botComments(ciReview("aaa1111", "a.go:3: x"), ciReview("aaa1111222233334444", "a.go:3: x")))
 	if !readable || len(rounds) != 1 {
 		t.Errorf("readable %v, rounds %+v, want one round for a short and a full SHA of one commit", readable, rounds)
@@ -148,6 +154,7 @@ func TestRoborevRoundsShortAndLongSHAIsOneRound(t *testing.T) {
 }
 
 func TestRoborevRoundsUnrecognisedReviewIsUnreadable(t *testing.T) {
+	t.Parallel()
 	bad := "<!-- roborev-pr-comment -->\nGeen koptekst hier"
 	rounds, readable := roborevRounds(botComments(ciReview("aaa1111", "a.go:3: x"), bad))
 	if readable {
@@ -167,6 +174,7 @@ func rf(path, text string) forge.RoborevFinding {
 }
 
 func TestRepeatedFindingsCountsRoundsWithFindingInFile(t *testing.T) {
+	t.Parallel()
 	rounds := []forge.RoborevRound{
 		round("1", rf("a.go", "eerste")), round("2", rf("a.go", "tweede"), rf("b.go", "alleen")),
 		round("3", rf("b.go", "b3")), round("4", rf("a.go", "vierde")),
@@ -186,6 +194,7 @@ func TestRepeatedFindingsCountsRoundsWithFindingInFile(t *testing.T) {
 }
 
 func TestRepeatedFindingsIgnoresTextAndLine(t *testing.T) {
+	t.Parallel()
 	rounds := []forge.RoborevRound{round("1", rf("a.go", "heel anders")), round("2", rf("a.go", "niets gemeen"))}
 	if lines, _ := repeatedFindings(rounds, "nl"); lines != "a.go (2 rondes): high — niets gemeen" {
 		t.Errorf("lines = %q", lines)
@@ -193,6 +202,7 @@ func TestRepeatedFindingsIgnoresTextAndLine(t *testing.T) {
 }
 
 func TestRepeatedFindingsIgnoresPathless(t *testing.T) {
+	t.Parallel()
 	rounds := []forge.RoborevRound{round("1", rf("", "x")), round("2", rf("", "x"))}
 	if lines, unreadable := repeatedFindings(rounds, "nl"); lines != "" || unreadable {
 		t.Errorf("lines %q unreadable %v, want none", lines, unreadable)
@@ -200,6 +210,7 @@ func TestRepeatedFindingsIgnoresPathless(t *testing.T) {
 }
 
 func TestRepeatedFindingsMoreThanFit(t *testing.T) {
+	t.Parallel()
 	var rounds []forge.RoborevRound
 	for r := 1; r <= 2; r++ {
 		var fs []forge.RoborevFinding
@@ -223,6 +234,7 @@ func TestRepeatedFindingsMoreThanFit(t *testing.T) {
 }
 
 func TestGatherFillsRoborevRounds(t *testing.T) {
+	t.Parallel()
 	srv, c := client(t)
 	srv.Roles = map[string]string{"owner": "admin"}
 	pending := readyPR(13)

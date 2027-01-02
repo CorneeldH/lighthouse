@@ -81,7 +81,9 @@ func inboxSeed(t *testing.T) *RepoCache {
 	ov := overview.Overview{Questions: []overview.Question{{Repo: seedSlug, Number: 7, Title: "seven", Need: "do", ID: 80}}}
 	pl := priorities.Repo{Slug: seedSlug, Issues: []priorities.Issue{
 		{Number: 7, Title: "seven", Labels: []string{}},
-		{Number: 9, Title: "nine", Labels: []string{"needs_action", "blocked_external"}},
+		// The check_on date is today of the test clock (see cacheDeps), so #9 shows despite its block label.
+		{Number: 9, Title: "nine", Labels: []string{"needs_action", "blocked_external"},
+			Wait: &priorities.Wait{Form: "check_on", Date: testToday}},
 	}}
 	c, _ := seededCache(t, seed{slug: seedSlug, ov: ov, pl: pl})
 	return c

@@ -219,6 +219,13 @@ name = "measure-recovery"
 job  = "measure-recovery"
 cron = "0 3 * * *"
 
+# Geplande run (docs/tick.md, *Job `ci-test-duration`*): een issue per CI-testjob waarvan de mediaan
+# boven `ci.test_duration_warn_minutes` (standaard 4) ligt. Zonder agent.
+[[schedule]]
+name = "ci-test-duration"
+job  = "ci-test-duration"
+cron = "0 6 * * *"
+
 # Geplande run (docs/tick.md, *Job `map-planned`*): zet open issues van een gepland label op hun kaart.
 [[schedule]]
 name = "map-planned"
@@ -263,11 +270,21 @@ name = "map-review"
 job  = "map-review"
 cron = "0 4 * * 1"
 
+# De stem van de demo-video: deze repo kiest de gekloonde stem op naam; de pack-standaard blijft Bart (#1162).
+[demo_video]
+voice = "Corneel A"
+
 # Geplande run (docs/tick.md, *Job `design-metrics`*): maandelijkse meting van de ontwerpassen, zonder agent.
 [[schedule]]
 name = "design-metrics"
 job  = "design-metrics"
 cron = "0 5 1 * *"
+
+# Geplande run (docs/tick.md, *Job `backlog-suggest`*): dagelijks een modeloordeel over de backlog, alleen in lighthouse.db.
+[[schedule]]
+name = "backlog-suggest"
+job  = "backlog-suggest"
+cron = "0 5 * * *"
 
 # De catalogus van lighthouse en de perspectieven die ernaar verwijzen (#867): `lighthouse map check`.
 [[map]]

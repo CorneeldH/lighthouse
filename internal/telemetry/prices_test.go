@@ -60,6 +60,20 @@ func TestEstimateUsesPriceAtTimestamp(t *testing.T) {
 	}
 }
 
+// One million tokens of each kind: 2+10+0.10+2.50+4 for Sonnet 5.6, 4+20+0.20+5+8 for Opus 5.6.
+func TestEstimatePricesCurrentModels(t *testing.T) {
+	const m = 1_000_000
+	all := Tokens{Input: m, Output: m, CacheRead: m, CacheWrite5m: m, CacheWrite1h: m}
+	for model, want := range map[string]float64{"claude-sonnet-5-6": 18.60, "claude-opus-5-6": 37.20} {
+		// An older message too: the rows without a cost go back to December 2026.
+		for _, at := range []string{"2026-12-24", "2027-01-02"} {
+			if got, ok := Estimate(model, day(at), all); !ok || math.Abs(got-want) > 1e-9 {
+				t.Errorf("%s at %s = %v, %v; want %v", model, at, got, ok, want)
+			}
+		}
+	}
+}
+
 func TestEmbeddedPricesParse(t *testing.T) {
 	table, err := parsePrices(pricesTOML)
 	if err != nil {
