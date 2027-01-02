@@ -46,3 +46,18 @@ output = 0.50
 cache_read = 0.01
 cache_write_5m = 0.125
 cache_write_1h = 0.20
+
+# gpt-6.3-astra is the Codex review model (internal/review/runner.go). Above 272,000 input
+# tokens the whole request costs more (16.00 / 0.80 / 60.00 for input / cache read / output).
+# This table has one rate per model, so it holds the standard rate: for a request over that
+# threshold the estimate is too low. Codex reports no cache writes; the rate below is the
+# 30-minute retention one (the 12-hour retention costs 20.00).
+# Source: official OpenAI pricing page, read 2027-01-02.
+[[price]]
+model = "gpt-6.3-astra"
+as_of = 2027-01-02
+source = "https://developers.openai.com/api/docs/pricing"
+input = 8.0
+output = 40.0
+cache_read = 0.40
+cache_write_5m = 10.0
