@@ -7,18 +7,12 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 
+	"github.com/CorneeldH/lighthouse/internal/direction"
 	"github.com/CorneeldH/lighthouse/internal/forge"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
-)
-
-var (
-	strategyBullet = regexp.MustCompile(`^- \*\*S(\d+)\*\*`)
-	notNowBullet   = regexp.MustCompile(`^- \*\*N(\d+)\*\*`)
-	tenetHeading   = regexp.MustCompile(`^## ([A-Z])\. (.+)$`)
 )
 
 // BacklogNumbers are the numbers of the open issues that count as backlog: no milestone, or a
@@ -83,7 +77,11 @@ type directionReader struct {
 }
 
 func (d directionReader) skip(rel, why string) {
-	fmt.Fprintf(d.log, "backlog judgment: direction document %s skipped: %s\n", rel, why)
+	if d.log == nil {
+		return
+	}
+	// A failing log writer must not fail the judgment; the skip only informs.
+	_, _ = fmt.Fprintf(d.log, "backlog judgment: %s skipped: %s\n", rel, why)
 }
 
 // read returns the text of rel when it is inside the repo and readable; otherwise it notes the skip.
@@ -114,29 +112,31 @@ func (d directionReader) add(kind, rel, text string) {
 	d.in.Direction = append(d.in.Direction, Doc{Kind: kind, Path: rel, Text: text})
 }
 
-func (d directionReader) strategy(rel string) {
-	if rel == "" {
-		return
-	}
-	if text, ok := d.read(rel); ok {
-		d.add("strategy", rel, text)
-		d.ids(text, strategyBullet, "strategie/S%s")
-	}
-}
+func (d directionReader) strategy(rel string) { d.doc("strategy", rel) }
 
-func (d directionReader) tenets(rel string) {
+func (d directionReader) tenets(rel string) { d.doc("tenets", rel) }
+
+// doc reads one direction document and its IDs; a document that cannot be read or parsed is skipped.
+func (d directionReader) doc(kind, rel string) {
 	if rel == "" {
 		return
 	}
-	text, ok := d.read(rel)
+	clean, ok := d.inside(rel)
 	if !ok {
 		return
 	}
-	d.add("tenets", rel, text)
-	for _, l := range strings.Split(text, "\n") {
-		if m := tenetHeading.FindStringSubmatch(l); m != nil && !strings.Contains(m[2], "(vervallen)") {
-			d.in.IDs["uitgangspunt "+m[1]] = true
-		}
+	text, ok := d.read(clean)
+	if !ok {
+		return
+	}
+	ids, err := direction.DocIDs(d.root, kind, clean)
+	if err != nil {
+		d.skip(clean, err.Error())
+		return
+	}
+	d.add(kind, clean, text)
+	for _, id := range ids {
+		d.in.IDs[id] = true
 	}
 }
 
@@ -150,7 +150,7 @@ func (d directionReader) areas(dir string) {
 	}
 	entries, err := os.ReadDir(filepath.Join(d.root, filepath.FromSlash(clean)))
 	if err != nil {
-		d.skip(dir, "unreadable")
+		d.skip(dir, "the area directory is unreadable")
 		return
 	}
 	names := []string{}
@@ -161,19 +161,7 @@ func (d directionReader) areas(dir string) {
 	}
 	sort.Strings(names)
 	for _, n := range names {
-		rel := path.Join(clean, n+".md")
-		if text, ok := d.read(rel); ok {
-			d.add("area", rel, text)
-			d.ids(text, notNowBullet, n+"/N%s")
-		}
-	}
-}
-
-func (d directionReader) ids(text string, re *regexp.Regexp, format string) {
-	for _, l := range strings.Split(text, "\n") {
-		if m := re.FindStringSubmatch(l); m != nil {
-			d.in.IDs[fmt.Sprintf(format, m[1])] = true
-		}
+		d.doc("area", path.Join(clean, n+".md"))
 	}
 }
 
