@@ -4107,6 +4107,28 @@ func TestPromptCarriesAssignment(t *testing.T) {
 	})
 }
 
+// The variant of the run is the only carrier of the harness choice: the prompt and the run
+// hold the same label, and RoleHarness reads the harness of the review role from it.
+func TestStartVariantReachesPromptAndRun(t *testing.T) {
+	const variant = "variant:plan_review=codex"
+	h := newHarness(t)
+	h.env.Experiments = []experiment.Declared{testExperiment("e1", "plan_review")}
+	h.env.Hash = func(string, int) float64 { return 0 }
+	if _, err := Apply(context.Background(), h.env, []Action{startAction()}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if len(h.wp.spawned) != 1 || h.wp.spawned[0].Prompt != startAction().Prompt+"\nassignment: "+variant {
+		t.Errorf("spawned %+v, want the prompt with the assignment line", h.wp.spawned)
+	}
+	var got string
+	if err := h.db.QueryRow(`SELECT assignment FROM runs`).Scan(&got); err != nil || got != variant {
+		t.Fatalf("run assignment = %q (%v), want %q", got, err, variant)
+	}
+	if RoleHarness(got, "review") != "codex" {
+		t.Errorf("RoleHarness(%q, review) != codex", got)
+	}
+}
+
 func TestApplyStartStoresCause(t *testing.T) {
 	h := newHarness(t)
 	a := startAction()
