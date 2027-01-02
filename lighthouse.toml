@@ -165,7 +165,7 @@ tag_prefix = "rust-v"
 [pins.agentsview]
 kind = "tool"
 repo = "kenn-io/agentsview"
-version = "0.52.0"
+version = "0.53.0"
 tag_prefix = "v"
 version_url = "http://127.0.0.1:8080/api/v1/version"
 
@@ -196,6 +196,21 @@ ui_setup = [
 enabled = true
 sink = "file"
 dir = "docs/developer/verslag"
+
+# Importcontracten van lighthouse zelf voor de as `imports` (docs/install.md, *Ontwerpmetingen*).
+# Steunende grens: docs/architecture/dispatcher.md (decision is een blad).
+[[design_metrics.contracts]]
+name = "decision is a leaf"
+kind = "forbidden"
+from = ["internal/decision"]
+to   = ["internal/cli", "internal/dispatch", "internal/scheduled"]
+
+# Steunende grens: docs/architecture/packs.md (importparse is de gedeelde laag onder beide checks).
+[[design_metrics.contracts]]
+name = "importparse is shared below"
+kind = "forbidden"
+from = ["internal/importparse"]
+to   = ["internal/importcheck", "internal/designmetrics"]
 
 # Geplande run (docs/tick.md, *Job `measure-recovery`*): herstel na merge en de kenmerken per traject
 # (route, gebied, PR-grootte) voor het tabblad Telemetry. Zonder agent; `days` standaard 30.
@@ -237,6 +252,12 @@ cron = "0 7 * * 1"
 name = "map-review"
 job  = "map-review"
 cron = "0 4 * * 1"
+
+# Geplande run (docs/tick.md, *Job `design-metrics`*): maandelijkse meting van de ontwerpassen, zonder agent.
+[[schedule]]
+name = "design-metrics"
+job  = "design-metrics"
+cron = "0 5 1 * *"
 
 # De catalogus van lighthouse en de perspectieven die ernaar verwijzen (#867): `lighthouse map check`.
 [[map]]

@@ -102,7 +102,7 @@ SHA. A manual merge by a person bypasses it.
 ## Main flows
 
 - **CI per domain.** `ci/domains` sorts the changed paths of a PR into the domains web,
-  pack-python and go; `.github/workflows/ci.yml` starts only the jobs of the touched domains.
+  pack-python and go; `.github/workflows/ci.yml` starts only the jobs of the touched domains. `web/package.json` also starts go, so a bump of a pin shared with the ESLint measurement set is red until `internal/complexity/eslint/measure/` follows (`internal/complexity/nodeinstall_test.go:TestMeasureSetPinsMatchWeb`).
 - **Changelog and release notes.** Every PR adds a fragment to `changelog.d/`; `ci/changelog`
   checks that, assembles the notes and drives the release train.
 - **Literal lists.** `ci/literal-grep.sh` refuses a literal from `ci/literal-denylist.txt`

@@ -15,9 +15,11 @@ var webToo = map[string]bool{
 	"complexity-baseline.toml": true,
 }
 
-// Inside web/, but read by Go: the API snapshot test and the module that keeps `./...` out of
-// web/node_modules.
-var goToo = map[string]bool{"web/openapi.json": true, "web/go.mod": true}
+// Inside web/, but read by Go: the API snapshot test, the module that keeps `./...` out of
+// web/node_modules, and the pins that the ESLint measurement set must equal
+// (TestMeasureSetPinsMatchWeb in internal/complexity): without package.json a dependabot bump of a
+// shared pin merged green and turned main red (#1347).
+var goToo = map[string]bool{"web/openapi.json": true, "web/go.mod": true, "web/package.json": true}
 
 // Inside docs/, but read by Go: internal/config/config_test.go parses the GitLab example in it;
 // the tests of internal/repopins and e2e/gettingstarted_test.go read the getting-started guide,

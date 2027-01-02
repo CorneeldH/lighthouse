@@ -3,6 +3,7 @@ package dispatch
 import (
 	"fmt"
 	"maps"
+	"time"
 )
 
 // ProfileSoftware is the repo profile the software limit counts.
@@ -13,17 +14,19 @@ const triggerUsage = "usage"
 
 // Brake is the host-wide state the brake reads, once per tick (spec "De rem"); nil in Input is no brake.
 type Brake struct {
-	Paused            bool     `json:"paused"`
-	Manual            bool     `json:"manual"` // lighthouse run: only pause, usage and unreadable node markers
-	UsageMeasured     bool     `json:"usage_measured"`
-	UsageError        string   `json:"usage_error,omitempty"` // why the measurement failed; only with !UsageMeasured
-	SessionPct        int      `json:"session_pct"`
-	WeekPct           int      `json:"week_pct"`
-	HaltPctSession    int      `json:"halt_pct_session"`
-	HaltPctWeek       int      `json:"halt_pct_week"`
-	MemAvailableGiB   *float64 `json:"mem_available_gib"` // nil: not measured
-	MinMemAvailableGB int      `json:"min_mem_available_gb"`
-	ReservePerRunGB   int      `json:"reserve_per_run_gb"`
+	Paused        bool   `json:"paused"`
+	Manual        bool   `json:"manual"` // lighthouse run: only pause, usage and unreadable node markers
+	UsageMeasured bool   `json:"usage_measured"`
+	UsageError    string `json:"usage_error,omitempty"` // why the measurement failed; only with !UsageMeasured
+	SessionPct    int    `json:"session_pct"`
+	WeekPct       int    `json:"week_pct"`
+	// WeekResetAt is the reset of the week window; zero when it was not measured.
+	WeekResetAt       time.Time `json:"week_reset_at,omitzero"`
+	HaltPctSession    int       `json:"halt_pct_session"`
+	HaltPctWeek       int       `json:"halt_pct_week"`
+	MemAvailableGiB   *float64  `json:"mem_available_gib"` // nil: not measured
+	MinMemAvailableGB int       `json:"min_mem_available_gb"`
+	ReservePerRunGB   int       `json:"reserve_per_run_gb"`
 	// MemPressurePct is PSI full avg60 in percent; nil: not measured, which leaves the brake open.
 	MemPressurePct    *float64 `json:"mem_pressure_pct"`
 	MaxMemPressurePct float64  `json:"max_mem_pressure_pct"` // 0: pressure brake off

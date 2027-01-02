@@ -23,6 +23,9 @@ type settingsAdapter struct {
 	repos  []checkout
 	forges map[string]forge.Forge // the forge per slug; a repo without one cannot change its round
 	status *settingspr.StatusCache
+	// logged is the last refresh failure written per slug: the same failure is not written again
+	// every tick, so a checkout serve cannot write costs one journal line per start.
+	logged map[string]string
 	base   settingspr.Deps // Forge and Status are set per call
 	// live makes Settings read the PR state and run the pack proof now: the CLI has no refresher.
 	live bool
@@ -132,8 +135,17 @@ func (a *settingsAdapter) refreshAll(ctx context.Context, errOut io.Writer) {
 		if err != nil {
 			continue
 		}
-		if err := settingspr.Refresh(ctx, a.deps(c.slug), repo); err != nil {
-			_, _ = fmt.Fprintf(errOut, "lighthouse: settings refresh %s: %s\n", c.slug, oneLine(err))
+		err = settingspr.Refresh(ctx, a.deps(c.slug), repo)
+		if err == nil {
+			delete(a.logged, c.slug) // a later failure is news again
+			continue
+		}
+		if msg := oneLine(err); a.logged[c.slug] != msg {
+			if a.logged == nil {
+				a.logged = map[string]string{}
+			}
+			a.logged[c.slug] = msg
+			_, _ = fmt.Fprintf(errOut, "lighthouse: settings refresh %s: %s\n", c.slug, msg)
 		}
 	}
 }
