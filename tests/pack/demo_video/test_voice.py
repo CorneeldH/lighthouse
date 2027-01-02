@@ -58,7 +58,9 @@ def run(api, tmp_path, *sentences, key=KEY, **kwargs):
         "sleep": lambda seconds: None,
     }
     options.update(kwargs)
-    return voice.run(make_story(*sentences or ("Eerste zin.",)), tmp_path, api.client, **options)
+    return voice.run(
+        make_story(*sentences or ("Eerste zin.",)), tmp_path, api.client, **options
+    )
 
 
 def body(request):
@@ -279,7 +281,9 @@ def test_alignment_survives_cache_roundtrip(tmp_path):
     )
     assert loaded.alignment == [("H", 0.0, 0.5), ("i", 0.5, 1.0)]
     assert (
-        voice.load_cached(tmp_path / "work" / "audio", "andere", "nl", "voice-1", "eleven_v4")
+        voice.load_cached(
+            tmp_path / "work" / "audio", "andere", "nl", "voice-1", "eleven_v4"
+        )
         is None
     )
 
@@ -309,7 +313,9 @@ def test_key_found_in_own_file_fails(tmp_path, capsys):
 
 def test_key_scan_runs_when_the_run_stops_early(tmp_path, capsys):
     leaking = base64.b64encode(MP3 + KEY.encode()).decode()
-    answers = iter([httpx.Response(200, json={"audio_base64": leaking}), httpx.Response(429)])
+    answers = iter(
+        [httpx.Response(200, json={"audio_base64": leaking}), httpx.Response(429)]
+    )
     api = Api(lambda r: next(answers) if len(api.requests) < 3 else httpx.Response(503))
     assert run(api, tmp_path, "Een.", "Twee.") == 1
     out = capsys.readouterr()
@@ -331,7 +337,9 @@ def test_key_scan_leaves_other_files_alone(tmp_path, monkeypatch):
     other.write_bytes(b"video " + KEY.encode())
     reads = []
     original = voice.Path.read_bytes
-    monkeypatch.setattr(voice.Path, "read_bytes", lambda self: reads.append(self) or original(self))
+    monkeypatch.setattr(
+        voice.Path, "read_bytes", lambda self: reads.append(self) or original(self)
+    )
     assert run(Api(), tmp_path) == 0
     assert other.is_file()
     assert other not in reads
@@ -380,7 +388,9 @@ def test_key_file_group_readable_refused(tmp_path, mode):
     assert stat.S_IMODE(path.stat().st_mode) == mode
 
 
-@pytest.mark.parametrize("bad", ["sk-tëst-123", "sk-test\t123", "sk test 123", "sk-test\x00123"])
+@pytest.mark.parametrize(
+    "bad", ["sk-tëst-123", "sk-test\t123", "sk test 123", "sk-test\x00123"]
+)
 def test_key_with_unusable_characters_refused_without_echo(tmp_path, bad):
     # a key goes into a request header: only printable ASCII without spaces can go there
     with pytest.raises(voice.VoiceError) as caught:
@@ -502,7 +512,12 @@ def spoken_texts(api):
 def test_voice_makes_the_overview_sentences_of_a_platform_story(tmp_path):
     api = Api(lambda request: ok(alignment=None))
     parsed = story.parse(PLATFORM)
-    options = {"estimate": False, "key": KEY, "voice_id": "voice-1", "model_id": "eleven_v4"}
+    options = {
+        "estimate": False,
+        "key": KEY,
+        "voice_id": "voice-1",
+        "model_id": "eleven_v4",
+    }
     assert voice.run(parsed, tmp_path, api.client, sleep=lambda s: None, **options) == 0
     texts = spoken_texts(api)
     assert texts[0] == "In deze video zie je Formulier en Database."
@@ -513,7 +528,12 @@ def test_voice_makes_the_overview_sentences_of_a_platform_story(tmp_path):
 def test_voice_makes_the_closing_sentence_only_after_a_cut(tmp_path):
     api = Api(lambda request: ok(alignment=None))
     parsed = story.parse(PLATFORM)
-    options = {"estimate": False, "key": KEY, "voice_id": "voice-1", "model_id": "eleven_v4"}
+    options = {
+        "estimate": False,
+        "key": KEY,
+        "voice_id": "voice-1",
+        "model_id": "eleven_v4",
+    }
     voice.run(parsed, tmp_path, api.client, sleep=lambda s: None, **options)
     assert not any("7 minuten" in text for text in spoken_texts(api))
     timeline = {"total_seconds": 420.0, "cut": True, "parts": {}, "moments": {}}
@@ -526,9 +546,151 @@ def test_voice_makes_the_closing_sentence_only_after_a_cut(tmp_path):
 def test_a_step_named_overview_keeps_its_own_audio(tmp_path):
     api = Api(lambda request: ok(alignment=None))
     parsed = story.parse(PLATFORM.replace("### a1", "### overview"))
-    options = {"estimate": False, "key": KEY, "voice_id": "voice-1", "model_id": "eleven_v4"}
+    options = {
+        "estimate": False,
+        "key": KEY,
+        "voice_id": "voice-1",
+        "model_id": "eleven_v4",
+    }
     assert voice.run(parsed, tmp_path, api.client, sleep=lambda s: None, **options) == 0
     texts = spoken_texts(api)
     assert "Het formulier wordt ingevuld." in texts
     assert "In deze video zie je Formulier en Database." in texts
     assert len(texts) == 5
+
+
+# --- voice choice ---
+
+ID1 = "a" * 20
+
+
+def voices_respond(request, voices=None):
+    """Answer GET /v2/voices with `voices`; everything else is a synthesis."""
+    if request.url.path == "/v2/voices":
+        listed = (
+            voices if voices is not None else [{"voice_id": "id1", "name": "Corneel A"}]
+        )
+        return httpx.Response(200, json={"voices": listed, "has_more": False})
+    return ok()
+
+
+def synth_requests(api):
+    return [r for r in api.requests if "text-to-" in r.url.path]
+
+
+def lookups(api):
+    return [r for r in api.requests if r.url.path == "/v2/voices"]
+
+
+def test_run_without_choice_uses_bart_and_names_it(tmp_path, capsys):
+    api = Api()
+    assert run(api, tmp_path, voice_id=voice.BART_ID) == 0
+    assert f"stem: Bart ({voice.BART_ID})" in capsys.readouterr().out
+    assert voice.BART_ID in str(synth_requests(api)[0].content) or voice.BART_ID in str(
+        synth_requests(api)[0].url
+    )
+    assert lookups(api) == []
+
+
+def test_run_names_voice_by_name_in_output(tmp_path, capsys):
+    api = Api(voices_respond)
+    assert run(api, tmp_path, voice_choice="Corneel A") == 0
+    assert "stem: Corneel A (id1)" in capsys.readouterr().out
+    assert "id1" in synth_requests(api)[0].content.decode()
+
+
+def test_run_choice_by_id_prints_id_only(tmp_path, capsys):
+    api = Api(voices_respond)
+    assert run(api, tmp_path, voice_choice=ID1) == 0
+    out = capsys.readouterr().out
+    assert f"stem: {ID1}\n" in out
+    assert lookups(api) == []
+
+
+def test_run_other_voice_by_name_invalidates_audio(tmp_path):
+    api = Api(voices_respond)
+    assert run(api, tmp_path, "Een.", "Twee.", voice_id=voice.BART_ID) == 0
+    bart_files = set((tmp_path / "work" / "audio").glob("*"))
+    assert run(api, tmp_path, "Een.", "Twee.", voice_choice="Corneel A") == 0
+    now = set((tmp_path / "work" / "audio").glob("*"))
+    assert len(now) == len(bart_files)
+    assert not (now & bart_files)
+    before = len(synth_requests(api))
+    assert run(api, tmp_path, "Een.", "Twee.", voice_choice="Corneel A") == 0
+    assert len(synth_requests(api)) == before
+    assert len(lookups(api)) == 2
+
+
+def test_run_unknown_name_stops_without_synthesis_exit_1(tmp_path, capsys):
+    api = Api(voices_respond)
+    assert run(api, tmp_path, voice_choice="Onbekend") == 1
+    assert synth_requests(api) == []
+    assert not (tmp_path / "work" / "audio").exists()
+    assert "id1" in capsys.readouterr().out
+
+
+def test_run_missing_permission_exit_3_and_bart_still_works(tmp_path, capsys):
+    def respond(request):
+        if request.url.path == "/v2/voices":
+            return httpx.Response(
+                401, json={"detail": {"status": "missing_permissions"}}
+            )
+        return ok()
+
+    api = Api(respond)
+    assert run(api, tmp_path, voice_choice="Corneel A") == 3
+    assert "voices_read" in capsys.readouterr().out
+    assert run(api, tmp_path, voice_id=voice.BART_ID) == 0
+
+
+def test_run_name_without_key_stays_silent(tmp_path):
+    api = Api(voices_respond)
+    assert run(api, tmp_path, key=None, voice_choice="Corneel A") == 0
+    assert api.requests == []
+    state = json.loads((tmp_path / "work" / "state.json").read_text())
+    assert state["voice"] == voice.SILENT_STATE
+
+
+def test_estimate_with_name_missing_permission_exit_3(tmp_path, capsys):
+    api = Api(
+        lambda r: httpx.Response(
+            401, json={"detail": {"status": "missing_permissions"}}
+        )
+    )
+    assert run(api, tmp_path, estimate=True, voice_choice="Corneel A") == 3
+    assert "voices_read" in capsys.readouterr().out
+
+
+def test_estimate_with_unknown_name_exit_1(tmp_path, capsys):
+    api = Api(voices_respond)
+    assert run(api, tmp_path, estimate=True, voice_choice="Onbekend") == 1
+    assert "Onbekend" in capsys.readouterr().out
+
+
+def test_estimate_with_name_and_no_key_counts_everything(tmp_path, capsys):
+    api = Api(voices_respond)
+    run(api, tmp_path, "Twaalf teken")
+    capsys.readouterr()
+    assert (
+        run(
+            api,
+            tmp_path,
+            "Twaalf teken",
+            estimate=True,
+            key=None,
+            voice_choice="Corneel A",
+        )
+        == 0
+    )
+    out = capsys.readouterr().out
+    assert "niet opgezocht" in out
+    assert "Corneel A" in out
+    assert "12 tekens te maken" in out
+    assert len(api.requests) == 1  # only the first run's synthesis
+
+
+def test_key_not_in_any_output_or_file_when_resolving(tmp_path, capsys):
+    api = Api(voices_respond)
+    assert run(api, tmp_path, voice_choice="Corneel A") == 0
+    assert KEY not in capsys.readouterr().out
+    assert voice.files_holding_key(tmp_path, KEY) == []

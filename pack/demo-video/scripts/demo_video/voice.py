@@ -429,6 +429,7 @@ def run(  # noqa: PLR0913, PLR0911
     key: str | None,
     voice_id: str,
     model_id: str,
+    voice_choice: str | None = None,
     sleep: Callable[[float], None] = time.sleep,
     probe_duration: Callable[[Path], float | None] | None = None,
 ) -> int:
@@ -441,12 +442,34 @@ def run(  # noqa: PLR0913, PLR0911
     audio_dir = work / "audio"
     steps = parsed.steps()
     spoken = shots.sentences(parsed, recorder.read_timeline(workdir))
-    names = {item.name: cache_key(item.nl, LANGUAGE, voice_id, model_id) for item in spoken}
-    settings = {"voice_id": voice_id, "model_id": model_id}
     settings_path = work / "voice.json"
+    chosen = Voice(voice_id, BART_NAME if voice_id == BART_ID else None, None)
+    unresolved = False
+    if estimate and voice_choice is not None:
+        if key or not needs_lookup(voice_choice):
+            try:
+                chosen = resolve_voice(client, voice_choice, key)
+            except VoiceError as error:
+                print(error.message)
+                return 1 if error.kind in REJECTED_KINDS else 3
+        else:
+            unresolved = True
+            print(
+                f'de stem "{voice_choice}" is niet opgezocht (geen sleutel): de schatting telt alle zinnen'
+            )
+
+    def names_for(voice: Voice) -> dict[str, str]:
+        return {
+            item.name: cache_key(item.nl, LANGUAGE, voice.voice_id, model_id) for item in spoken
+        }
+
+    names = names_for(chosen)
+    settings = {"voice_id": chosen.voice_id, "model_id": model_id}
 
     if estimate:
-        remade = audio_dir.is_dir() and _read_state(settings_path) not in ({}, settings)
+        remade = unresolved or (
+            audio_dir.is_dir() and _read_state(settings_path) not in ({}, settings)
+        )
         chars = sum(
             len(item.nl)
             for item in spoken
@@ -472,15 +495,20 @@ def run(  # noqa: PLR0913, PLR0911
     written: list[Path] = [settings_path]
     stopped: VoiceError | None = None
     try:
+        if voice_choice is not None:
+            chosen = resolve_voice(client, voice_choice, key)
+            names = names_for(chosen)
+            settings = {"voice_id": chosen.voice_id, "model_id": model_id}
         if audio_dir.is_dir() and _read_state(settings_path) not in ({}, settings):
             shutil.rmtree(audio_dir)
         work.mkdir(parents=True, exist_ok=True)
         settings_path.write_text(json.dumps(settings), encoding="utf-8")
+        print(f"stem: {chosen.name} ({chosen.voice_id})" if chosen.name else f"stem: {chosen.voice_id}")
         for item in spoken:
             name = names[item.name]
             if all(path.is_file() for path in _paths(audio_dir, name)):
                 continue
-            audio = synthesize(client, item.nl, voice_id, model_id, key, sleep=sleep)
+            audio = synthesize(client, item.nl, chosen.voice_id, model_id, key, sleep=sleep)
             written.extend(_store(audio_dir, name, audio))
             print(f"{item.where}: audio gemaakt")
             if not audio.alignment:
