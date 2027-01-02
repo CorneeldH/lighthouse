@@ -201,6 +201,7 @@ De heuristiek *Recovered* ([telemetry-ui.md](telemetry-ui.md)) telt herstel na e
 
 - De populatie is per repo elke PR met een herstelmeting waarvan het venster dicht is (`recovered` of `none`).
 - De steekproef is per repo 30 PR's: 15 die de heuristiek `recovered` noemt en 15 die ze `none` noemt. Voor #829 zijn de repo's lighthouse en paia. Heeft een groep er minder, dan gaan ze allemaal mee.
+- Waarom zo groot: 60 PR's is de vastgelegde begingrootte van #829, geen uitkomst van een powerberekening. Half om half, zodat beide uitkomsten van de heuristiek genoeg PR's hebben om te beoordelen. Of het genoeg is, blijkt uit het interval: is dat te breed voor een oordeel, dan meldt `report` hoeveel labels erbij moeten.
 - De trekking is herhaalbaar: per groep in oplopende volgorde van een SHA-256-hash van seed, repo en PR-nummer.
 - Per PR worden de route en de uitkomst van de heuristiek vastgelegd zoals ze bij de trekking waren.
 - Een opgeslagen steekproef houdt haar seed, populatietellingen, peildatum en PR's. Een grotere `--per-class` vult alleen aan, met PR's die uiterlijk op de peildatum gemerged zijn (de nieuwste merge bij de eerste trekking).
