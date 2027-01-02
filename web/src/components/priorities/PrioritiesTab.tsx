@@ -96,7 +96,7 @@ export function PrioritiesTab(): JSX.Element {
   }, [repos, graph, selected, milestoneSelected, waitsSelected])
   const prefix = selected.size > 1
   const shown = derived.inViewMilestones[prefs.view]
-  const colors = useMemo(() => assignColors(shown), [shown])
+  const colors = useMemo(() => assignColors(shown, slugs), [shown, slugs])
 
   const update = (next: typeof prefs) => {
     setPrefs(next)
