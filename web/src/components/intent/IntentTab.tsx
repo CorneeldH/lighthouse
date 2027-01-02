@@ -3,6 +3,7 @@ import { PrioritiesBody } from '@/components/priorities/PrioritiesTab'
 import { loadPrefs, savePrefs } from '@/lib/priorities/prefs'
 import { useLevelRepos, usePriorities } from '@/lib/queries'
 import { initialRepo, storedHidden } from '@/lib/repoFilter'
+import { Course } from './Course'
 import { RepoPicker } from './RepoPicker'
 
 // The Intent tab shows one repo. The list joins the repos of the priorities read and of the level
@@ -20,6 +21,7 @@ export function IntentTab(): JSX.Element {
   return (
     <div className="space-y-6">
       {repos.length > 0 && <RepoPicker repos={repos} value={repo} onChange={choose} />}
+      {repo !== '' && <Course repo={repo} />}
       {/* Keyed on the repo: the body reads the prefs afresh and shows nothing of the previous repo. */}
       <PrioritiesBody key={repo} repo={repo} />
     </div>

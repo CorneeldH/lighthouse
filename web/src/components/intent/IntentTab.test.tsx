@@ -92,6 +92,15 @@ describe('IntentTab', () => {
     expect(await screen.findByTestId('view-deps')).toBeTruthy()
   })
 
+  it('shows the course of the chosen repo above its priorities', async () => {
+    const fetch = stub()
+    fireEvent.change(await picker(), { target: { value: 'a/y' } })
+    await waitFor(() => expect(urls(fetch)).toContain('/api/direction?repo=a%2Fy'))
+    const course = screen.getByRole('region', { name: 'Course' })
+    const priorities = await screen.findByRole('region', { name: 'Priorities' })
+    expect(course.compareDocumentPosition(priorities) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
   it('still offers the repos of the level read when the priorities fail', async () => {
     stub({ priorities: null, levels: ['a/x', 'a/y'] })
     expect(options(await picker())).toEqual(['a/x', 'a/y'])
