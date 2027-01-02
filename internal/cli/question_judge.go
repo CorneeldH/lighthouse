@@ -48,7 +48,7 @@ PLAN>>>
 // fenceBreaker breaks up a copy of a fence marker, so no data can close or reopen a block.
 var fenceBreaker = func() *strings.Replacer {
 	var pairs []string
-	for _, m := range []string{"QUESTION", "ISSUE", "SPEC", "PLAN", "RETURNED", "INVESTIGATED", "HANDOFF", "TOOL", "PATH", "WORKTREE"} {
+	for _, m := range []string{"QUESTION", "ISSUE", "SPEC", "PLAN", "RETURNED", "INVESTIGATED", "HANDOFF", "TOOL", "PATH", "WORKTREE", "JOB", "JOBLOG", "HISTORY"} {
 		pairs = append(pairs, m+">>>", m+"> > >", "<<<"+m, "< < <"+m)
 	}
 	return strings.NewReplacer(pairs...)

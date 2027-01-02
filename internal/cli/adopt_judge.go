@@ -118,6 +118,7 @@ type tickJudges struct {
 
 	permission func(context.Context, dispatch.PermissionInput) (dispatch.PermissionVerdict, error)
 	design     func(context.Context, dispatch.DesignInput) (dispatch.DesignVerdict, error)
+	ciRerun    dispatch.JudgeCIRerun
 }
 
 // judgesOf builds the judge of each point from cfg.JudgeOf(point): its own table, else the shared
@@ -130,5 +131,6 @@ func (e tickEnv) judgesOf(cfg hostconfig.Dispatch) tickJudges {
 
 		permission: e.lazyPermissionJudge(cfg.JudgeOf(decision.PointPermission)),
 		design:     e.lazyDesignJudge(cfg.JudgeOf(decision.PointDesign)),
+		ciRerun:    e.lazyCIRerunJudge(cfg.JudgeOf(decision.PointCIRerun)),
 	}
 }
