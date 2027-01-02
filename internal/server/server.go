@@ -86,7 +86,8 @@ type Deps struct {
 	AnswerRole func(context.Context) InboxRole
 }
 
-// New returns the handler: the JSON API under /api/ and site as SPA elsewhere, behind the Host check.
+// New returns the handler: the JSON API under /api/ and site as SPA elsewhere, behind the Host check,
+// with the security headers on every response.
 func New(site fs.FS, d Deps) http.Handler {
 	mux := http.NewServeMux()
 	cfg := huma.DefaultConfig("lighthouse", version.String())
@@ -142,5 +143,5 @@ func New(site fs.FS, d Deps) http.Handler {
 	}
 	mux.Handle("/api/", http.NotFoundHandler())
 	mux.Handle("/", spa(site))
-	return hostGuard(mux)
+	return securityHeaders(hostGuard(mux))
 }
