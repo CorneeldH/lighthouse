@@ -63,7 +63,9 @@ import {
   type SourceStatus,
   type RunView,
   type Unchecked,
+  type GetInboxParams,
 } from '@/api/lighthouse'
+import { ALL, NO_FILTER, type InboxFilter } from './inboxFilter'
 
 export class ApiError extends Error {
   readonly status: number
@@ -224,9 +226,18 @@ function inboxItems(items: GeneratedInboxItem[] | null | undefined): InboxItem[]
   return (items ?? []).map((i) => ({ ...i, blocked_by: i.blocked_by ?? [], options: (i.options ?? []).map((o) => o ?? []) }))
 }
 
-// `hidden` are the repos not to read; none = every repo.
-export async function fetchInbox(hidden: string[], signal?: AbortSignal): Promise<InboxData> {
-  const res = await call(() => getInbox(hidden.length === 0 ? undefined : { hidden: hidden.join(',') }, { signal }))
+// The query of an Inbox read: a filter on `all` and no hidden repo are left out.
+function inboxParams(hidden: string[], filter: InboxFilter): GetInboxParams | undefined {
+  const params: GetInboxParams = {}
+  if (hidden.length > 0) params.hidden = hidden.join(',')
+  if (filter.milestone !== ALL) params.milestone = filter.milestone
+  if (filter.priority !== ALL) params.priority = filter.priority
+  return Object.keys(params).length === 0 ? undefined : params
+}
+
+// `hidden` are the repos not to read; none = every repo. The server applies `filter`, also to the counts.
+export async function fetchInbox(hidden: string[], filter: InboxFilter = NO_FILTER, signal?: AbortSignal): Promise<InboxData> {
+  const res = await call(() => getInbox(inboxParams(hidden, filter), { signal }))
   const body = res.data as InboxBody
   return {
     needs_action: inboxItems(body.needs_action),

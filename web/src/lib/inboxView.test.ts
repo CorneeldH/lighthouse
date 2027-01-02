@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Finding, InboxData, Unchecked } from './api'
+import type { Finding, InboxData, InboxItem, Unchecked } from './api'
 import { inboxView } from './inboxView'
 
 const finding = (repo: string, issue: number): Finding => ({ rule: 'blocker-open', issue, repo, reason: 'r', fix: 'lighthouse x' })
@@ -20,6 +20,86 @@ function data(over: Partial<InboxData>): InboxData {
     ...over,
   }
 }
+
+const item = (over: Partial<InboxItem>): InboxItem => ({
+  repo: 'o/a',
+  number: 1,
+  title: 't',
+  url: 'u',
+  question: '',
+  need: '',
+  answer_url: '',
+  returned: '',
+  blocked: false,
+  has_milestone: false,
+  blocked_by: [],
+  prio_weight: 0,
+  options: [],
+  question_id: 0,
+  ...over,
+})
+
+describe('inboxView blockade note', () => {
+  it('puts the note under a stack that has items', () => {
+    const v = inboxView(data({ needs_action: [item({})], needs_action_blocked: 2 }), new Set())
+    expect(v.action.items).toHaveLength(1)
+    expect(v.action.note).toBe('2 verborgen door een blokkade')
+    expect(v.session.note).toBeUndefined()
+  })
+
+  it('an empty stack with blocked issues says how many instead of nothing', () => {
+    const v = inboxView(data({ needs_session_blocked: 3 }), new Set())
+    expect(v.session.empty.what).toBe('3 verborgen door een blokkade')
+    expect(v.session.empty.what).not.toMatch(/Nothing/)
+    expect(v.session.empty.next).not.toBe('')
+    // The note replaces the empty text, so it is not said twice.
+    expect(v.session.note).toBeUndefined()
+    expect(v.action.empty.what).toBe('Nothing needs your action.')
+  })
+
+  it('has no note without blocked issues', () => {
+    const v = inboxView(data({ needs_session: [item({})] }), new Set())
+    expect(v.action.note).toBeUndefined()
+    expect(v.session.note).toBeUndefined()
+  })
+
+  it('keeps the note under the pending text while a repo still loads', () => {
+    const sources = [
+      { slug: 'o/a', state: 'ready' as const, refreshing: false },
+      { slug: 'o/b', state: 'loading' as const, refreshing: false },
+    ]
+    const v = inboxView(data({ sources, needs_action_blocked: 1 }), new Set())
+    expect(v.action.empty.what).toMatch(/Nothing yet/)
+    expect(v.action.note).toBe('1 verborgen door een blokkade')
+  })
+
+  it('says nothing of a milestone focus any more', () => {
+    const v = inboxView(data({ needs_session_blocked: 1 }), new Set())
+    expect(JSON.stringify(v)).not.toMatch(/focus/i)
+  })
+})
+
+describe('inboxView milestone and priority filters', () => {
+  const items = [item({ number: 1, has_milestone: true, prio_weight: 3 }), item({ number: 2, has_milestone: false, prio_weight: 0 })]
+  const numbers = (v: ReturnType<typeof inboxView>) => v.session.items?.map((i) => i.number)
+
+  it.each([
+    [{ milestone: 'all', priority: 'all' }, [1, 2]],
+    [{ milestone: 'yes', priority: 'all' }, [1]],
+    [{ milestone: 'no', priority: 'all' }, [2]],
+    [{ milestone: 'all', priority: 'yes' }, [1]],
+    [{ milestone: 'all', priority: 'no' }, [2]],
+    [{ milestone: 'yes', priority: 'no' }, []],
+  ] as const)('the filters %j keep %j of an earlier answer', (filter, want) => {
+    expect(numbers(inboxView(data({ needs_session: items }), new Set(), filter))).toEqual(want)
+  })
+
+  it('[UI-16] a stack the filters emptied points at the filters', () => {
+    const v = inboxView(data({}), new Set(), { milestone: 'yes', priority: 'all' })
+    expect(v.action.empty.what).toMatch(/Milestone and Priority filters/)
+    expect(v.action.empty.next).toMatch(/All/)
+  })
+})
 
 describe('inboxView contradictions', () => {
   it('carries the findings and what could not be checked', () => {

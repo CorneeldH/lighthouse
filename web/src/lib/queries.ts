@@ -37,6 +37,7 @@ import {
 } from './api'
 import type { InboxAnswerRequest, InboxDoneRequest, SettingRequest, Settings, SourceStatus } from '@/api/lighthouse'
 import { sourcePollInterval } from './sourcePoll'
+import { NO_FILTER, type InboxFilter } from './inboxFilter'
 import type { RankChange } from './priorities/moves'
 import { setRank } from './priorities/rank'
 
@@ -66,10 +67,11 @@ function requestedRepos(sources: readonly SourceStatus[] | undefined, hidden: re
   return new Set((sources ?? []).map((s) => s.slug).filter((slug) => !hidden.includes(slug)))
 }
 
-export function useInbox(hidden: string[]) {
+// The filters are in the key: a filter change is another read, never the cached unfiltered answer.
+export function useInbox(hidden: string[], filter: InboxFilter = NO_FILTER) {
   return useQuery({
-    queryKey: [...queryKeys.inbox, hidden],
-    queryFn: ({ signal }) => fetchInbox(hidden, signal),
+    queryKey: [...queryKeys.inbox, hidden, filter.milestone, filter.priority],
+    queryFn: ({ signal }) => fetchInbox(hidden, filter, signal),
     refetchInterval: (q) => sourcePollInterval(q.state.data?.sources ?? [], requestedRepos(q.state.data?.sources, hidden), QUESTIONS_INTERVAL_MS),
     staleTime: QUESTIONS_INTERVAL_MS,
     placeholderData: keepPreviousData,

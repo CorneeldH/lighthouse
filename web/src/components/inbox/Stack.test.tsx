@@ -38,7 +38,16 @@ const reply = (body: unknown, status = 200) =>
 type Source = { slug: string; state: 'off' | 'failed' | 'loading' | 'ready'; refreshing: boolean; built_at?: string; error?: string }
 type Role = { ok: boolean; login: string; reason: string }
 type Finding = { rule: string; issue: number; repo: string; reason: string; fix: string }
-type Body = { answer_role?: Role; contradictions?: Finding[] | null; contradictions_unchecked?: Array<{ repo: string; rule: string; reason: string }> | null; needs_action: Array<{ repo: string }>; needs_session: Array<{ repo: string }>; sources?: Source[] }
+type Body = {
+  answer_role?: Role
+  contradictions?: Finding[] | null
+  contradictions_unchecked?: Array<{ repo: string; rule: string; reason: string }> | null
+  needs_action: Array<{ repo: string }>
+  needs_session: Array<{ repo: string }>
+  needs_action_blocked?: number
+  needs_session_blocked?: number
+  sources?: Source[]
+}
 
 // Answers as the server does: `sources` names every repo (by default every repo of the items,
 // ready), and a repo in ?hidden= is `off` and left out of the items.
@@ -52,6 +61,8 @@ function answer(body: Body, url: string): Body {
     contradictions_unchecked: body.contradictions_unchecked,
     needs_action: keep(body.needs_action) ?? [],
     needs_session: keep(body.needs_session) ?? [],
+    needs_action_blocked: body.needs_action_blocked,
+    needs_session_blocked: body.needs_session_blocked,
     sources: sources.map((s) => (hidden.has(s.slug) ? { slug: s.slug, state: 'off', refreshing: false } : s)),
     answer_role: body.answer_role,
   }
@@ -77,13 +88,14 @@ const base = {
   answer_url: '',
   returned: '',
   blocked: false,
+  has_milestone: false,
   blocked_by: [],
   prio_weight: 0,
 }
 
 const region = (name: RegExp) => screen.getByRole('region', { name })
-const ACTION = /^Needs action$/
-const SESSION = /^Needs session$/
+const ACTION = /^Needs action now$/
+const SESSION = /^Needs session now$/
 
 async function loaded() {
   await waitFor(() => expect(screen.queryAllByText('Loading…')).toHaveLength(0))
@@ -221,6 +233,105 @@ describe('Stacks', () => {
       expect(within(region(name)).getByText('Loading…')).toBeTruthy()
       expect(region(name).textContent).not.toMatch(/Nothing needs/)
     }
+  })
+})
+
+describe('Stacks blockade note', () => {
+  const NOTE = /verborgen door een blokkade/
+
+  it('names the stacks Needs action now and Needs session now', async () => {
+    stubInbox({ needs_action: [], needs_session: [] })
+    renderStacks()
+    await loaded()
+    expect(region(ACTION)).toBeTruthy()
+    expect(region(SESSION)).toBeTruthy()
+  })
+
+  it('shows the note under a stack that has items', async () => {
+    stubInbox({ needs_action: [{ ...base, title: 'Shown' }], needs_session: [], needs_action_blocked: 2 })
+    renderStacks()
+    await loaded()
+    expect(within(region(ACTION)).getByRole('link', { name: 'Shown' })).toBeTruthy()
+    expect(within(region(ACTION)).getByText('2 verborgen door een blokkade')).toBeTruthy()
+    expect(region(SESSION).textContent).not.toMatch(NOTE)
+  })
+
+  it('[UI-16] an empty stack with blocked issues shows the note instead of nothing', async () => {
+    stubInbox({ needs_action: [], needs_session: [], needs_session_blocked: 3, sources: [{ slug: 'o/r', state: 'ready', refreshing: false }] })
+    renderStacks()
+    await loaded()
+    expectEmptyState(region(SESSION), { what: /3 verborgen door een blokkade/, next: /blockade/ })
+    expect(region(SESSION).textContent).not.toMatch(/Nothing needs/)
+    expect(within(region(SESSION)).getAllByText(NOTE)).toHaveLength(1)
+    expectEmptyState(region(ACTION), { what: /Nothing needs your action/, next: /open question/ })
+  })
+
+  it('shows no milestone focus line any more', async () => {
+    stubInbox({ needs_action: [], needs_session: [{ ...base }], needs_session_blocked: 1 })
+    renderStacks()
+    await loaded()
+    expect(screen.queryByText(/milestone focus|in focus/)).toBeNull()
+  })
+})
+
+describe('Stacks milestone and priority filters', () => {
+  const segment = (group: string, name: string) => within(screen.getByRole('group', { name: group })).getByRole('button', { name })
+  const urls = (fetch: ReturnType<typeof stubInbox>) => fetch.mock.calls.map((c) => c[0] as string)
+
+  it('shows both filters with All on, also with one repo, and asks without filter', async () => {
+    const fetch = stubInbox({ needs_action: [], needs_session: [] })
+    renderStacks()
+    await loaded()
+    for (const group of ['Milestone', 'Priority']) {
+      expect(segment(group, 'All').getAttribute('aria-pressed')).toBe('true')
+      expect(segment(group, 'Yes').getAttribute('aria-pressed')).toBe('false')
+      expect(segment(group, 'No').getAttribute('aria-pressed')).toBe('false')
+    }
+    expect(urls(fetch)).toEqual(['/api/inbox'])
+  })
+
+  it('a filter set sends milestone=yes and priority=no and shows the filtered answer', async () => {
+    stubInbox({ needs_action: [], needs_session: [{ ...base, title: 'Any' }] })
+    renderStacks()
+    await screen.findByRole('link', { name: 'Any' })
+    const fetch = stubInbox({ needs_action: [], needs_session: [{ ...base, number: 2, title: 'Filtered', has_milestone: true }] })
+    fireEvent.click(segment('Milestone', 'Yes'))
+    await screen.findByRole('link', { name: 'Filtered' })
+    fireEvent.click(segment('Priority', 'No'))
+    await waitFor(() => expect(urls(fetch)).toContain('/api/inbox?milestone=yes&priority=no'))
+    expect(segment('Milestone', 'Yes').getAttribute('aria-pressed')).toBe('true')
+    expect(segment('Priority', 'No').getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('a filter change never shows the cached unfiltered answer as the filtered one', async () => {
+    stubInbox({ needs_action: [], needs_session: [{ ...base, title: 'Unfiltered', has_milestone: false }] })
+    renderStacks()
+    await screen.findByRole('link', { name: 'Unfiltered' })
+    // The filtered read never answers: what shows is the earlier answer, filtered here.
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(() => new Promise<Response>(() => {})))
+    fireEvent.click(segment('Milestone', 'Yes'))
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Unfiltered' })).toBeNull())
+  })
+
+  it('the filters stay after a reload', async () => {
+    stubInbox({ needs_action: [], needs_session: [] })
+    renderStacks()
+    await loaded()
+    fireEvent.click(segment('Priority', 'Yes'))
+    cleanup()
+    const fetch = stubInbox({ needs_action: [], needs_session: [] })
+    renderStacks()
+    await loaded()
+    expect(segment('Priority', 'Yes').getAttribute('aria-pressed')).toBe('true')
+    expect(urls(fetch)).toEqual(['/api/inbox?priority=yes'])
+  })
+
+  it('[UI-16] a stack the filters emptied points at the filters', async () => {
+    stubInbox({ needs_action: [], needs_session: [], sources: [{ slug: 'o/r', state: 'ready', refreshing: false }] })
+    renderStacks()
+    await loaded()
+    fireEvent.click(segment('Milestone', 'No'))
+    await waitFor(() => expectEmptyState(region(ACTION), { what: /Milestone and Priority filters/, next: /All/ }))
   })
 })
 

@@ -1,4 +1,5 @@
 import type { Finding, InboxData, InboxItem, Unchecked } from './api'
+import { filtering, keepItem, NO_FILTER, type InboxFilter } from './inboxFilter'
 import { sourcesSettled } from './sourcePoll'
 
 export interface EmptyText {
@@ -10,6 +11,8 @@ export interface StackView {
   // undefined while there is no answer yet.
   items: InboxItem[] | undefined
   empty: EmptyText
+  // The line under the stack that counts what a blockade keeps off it; absent when it is the
+  // empty text itself, or when nothing is blocked.
   note?: string
 }
 
@@ -53,6 +56,17 @@ const PENDING: EmptyText = {
   next: 'A repo that is still loading or failed to refresh is named above the stacks.',
 }
 
+// What an empty stack says when the Milestone or Priority filter hid its items.
+const TRI_FILTERED: EmptyText = {
+  what: 'Nothing matches the Milestone and Priority filters.',
+  next: 'Set Milestone and Priority to All above the stacks to see every issue.',
+}
+
+// The line that counts the issues a blockade keeps off a stack, in the words of the CLI.
+const blockedNote = (n: number): string | undefined => (n > 0 ? `${n} verborgen door een blokkade` : undefined)
+
+const BLOCKED_NEXT = 'A blocked issue shows here once its blockade is lifted.'
+
 const SESSION_EMPTY: EmptyText = {
   what: 'Nothing needs a session.',
   next: 'An issue that waits for a design or planning session with you appears here.',
@@ -66,12 +80,32 @@ function sharedEmpty(data: InboxData | undefined, selected: ReadonlySet<string>)
   return sourcesSettled(sources, selected) ? undefined : PENDING
 }
 
-// The empty texts of both stacks. A filter makes the stack point at the filter.
-function emptyTexts(data: InboxData | undefined, selected: ReadonlySet<string>, filtering: boolean): { action: EmptyText; session: EmptyText } {
-  const shared = sharedEmpty(data, selected)
-  if (shared !== undefined) return { action: shared, session: shared }
-  const own = filtering ? FILTERED : undefined
-  return { action: own ?? ACTION_EMPTY, session: own ?? SESSION_EMPTY }
+// The empty text a filter gives both stacks: the Repos filter first, then Milestone and Priority.
+function ownEmpty(repoFiltering: boolean, filter: InboxFilter): EmptyText | undefined {
+  if (repoFiltering) return FILTERED
+  return filtering(filter) ? TRI_FILTERED : undefined
+}
+
+// One stack as the reader sees it. An empty stack says what the shared state says first (no repos,
+// none selected, a repo still loading); then what a blockade hides, in place of its own text, since
+// the stack is not empty for the reader's work; then what a filter hides; then its own text.
+function stackView(items: InboxItem[] | undefined, blocked: number | undefined, shared: EmptyText | undefined, own: EmptyText): StackView {
+  const note = blockedNote(blocked ?? 0)
+  if (shared === undefined && note !== undefined && items?.length === 0) return { items, empty: { what: note, next: BLOCKED_NEXT } }
+  return { items, empty: shared ?? own, note }
+}
+
+// Both stacks, with the items `keep` lets through.
+function stackViews(
+  data: InboxData | undefined,
+  keep: (items: InboxItem[] | undefined) => InboxItem[] | undefined,
+  shared: EmptyText | undefined,
+  own: EmptyText | undefined,
+): { action: StackView; session: StackView } {
+  return {
+    action: stackView(keep(data?.needs_action), data?.needs_action_blocked, shared, own ?? ACTION_EMPTY),
+    session: stackView(keep(data?.needs_session), data?.needs_session_blocked, shared, own ?? SESSION_EMPTY),
+  }
 }
 
 // The findings and unchecked lines of the repos read; a null list is an empty one.
@@ -82,23 +116,22 @@ function contradictionsView(data: InboxData | undefined, selected: ReadonlySet<s
   }
 }
 
-// The stacks as the reader sees them with the repos in `off` switched off. The repos come from the
-// sources, so a repo without items or switched off stays an option. The server leaves a switched-off
-// repo out; the items are filtered here too, for the earlier answer shown while the new one loads.
-// An empty stack says "nothing needs you" only when every requested repo is ready and current and
-// no repo is switched off, since the stack cannot know what a switched-off repo holds.
-export function inboxView(data: InboxData | undefined, off: ReadonlySet<string>): InboxView {
+// The stacks as the reader sees them with the repos in `off` switched off and `filter` set. The
+// repos come from the sources, so a repo without items or switched off stays an option. The server
+// leaves a switched-off repo and a filtered item out and counts the blocked issues after both; the
+// items are filtered here too, for the earlier answer shown while the new one loads. An empty stack
+// says "nothing needs you" only when every requested repo is ready and current and nothing is
+// filtered, since the stack cannot know what a filter hides.
+export function inboxView(data: InboxData | undefined, off: ReadonlySet<string>, filter: InboxFilter = NO_FILTER): InboxView {
   const repos = (data?.sources ?? []).map((s) => s.slug)
   const selected = new Set(repos.filter((r) => !off.has(r)))
-  const filtering = selected.size < repos.length
-  const keep = (items: InboxItem[] | undefined) => (items && filtering ? items.filter((i) => selected.has(i.repo)) : items)
-  const empty = emptyTexts(data, selected, filtering)
+  const repoFiltering = selected.size < repos.length
+  const keep = (items: InboxItem[] | undefined) => items?.filter((i) => (!repoFiltering || selected.has(i.repo)) && keepItem(filter, i))
   return {
     repos,
     selected,
-    filter: repos.length > 1 || filtering,
-    action: { items: keep(data?.needs_action), empty: empty.action },
-    session: { items: keep(data?.needs_session), empty: empty.session },
+    filter: repos.length > 1 || repoFiltering,
+    ...stackViews(data, keep, sharedEmpty(data, selected), ownEmpty(repoFiltering, filter)),
     contradictions: contradictionsView(data, selected),
   }
 }

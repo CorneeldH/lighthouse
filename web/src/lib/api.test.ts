@@ -110,6 +110,17 @@ describe('repo choice in the URL', () => {
     expect(f.mock.calls[0][0]).toBe('/api/inbox?hidden=a%2Fx')
     expect(inbox.sources).toEqual([{ slug: 'a/x', state: 'failed', refreshing: false, error: 'boom' }])
   })
+
+  it.each([
+    [{ milestone: 'yes', priority: 'all' }, '/api/inbox?milestone=yes'],
+    [{ milestone: 'all', priority: 'no' }, '/api/inbox?priority=no'],
+    [{ milestone: 'no', priority: 'yes' }, '/api/inbox?milestone=no&priority=yes'],
+    [{ milestone: 'all', priority: 'all' }, '/api/inbox'],
+  ] as const)('fetchInbox with the filters %j asks %s', async (filter, url) => {
+    const f = stubResponse('{"needs_action":[],"needs_session":[]}', 200, 'application/json')
+    await fetchInbox([], filter)
+    expect(f.mock.calls[0][0]).toBe(url)
+  })
 })
 
 describe('forgeErrorText', () => {
