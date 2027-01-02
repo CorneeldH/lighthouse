@@ -489,7 +489,8 @@ func TestNeedsActionWithOnlyOpenBlockerStays(t *testing.T) {
 }
 
 // Production change that turns it red: ignoring the wait date, comparing the wrong way round,
-// showing on the day before, or letting the until form count as now.
+// showing on the day before, letting the until form count as now, or reading the date in one
+// stack only.
 func TestCheckOnReachedShowsIssue(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -502,15 +503,21 @@ func TestCheckOnReachedShowsIssue(t *testing.T) {
 		{"until yesterday", &priorities.Wait{Form: "until", Date: "2027-01-01"}, false},
 		{"no wait date", nil, false},
 	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			is := inMs(1, 0, keyAction, "blocked_external")
-			is.Wait = c.wait
-			got := ofOne(overview.Overview{}, Options{Today: today}, is)
-			if shown := len(got.NeedsAction) == 1; shown != c.shown || got.NeedsActionBlocked != b2i(!c.shown) {
-				t.Errorf("shown %v, counted %d; want shown %v", shown, got.NeedsActionBlocked, c.shown)
-			}
-		})
+	for _, stack := range []string{keyAction, keySession} {
+		for _, c := range cases {
+			t.Run(stack+"/"+c.name, func(t *testing.T) {
+				is := inMs(1, 0, stack, "blocked_external")
+				is.Wait = c.wait
+				got := ofOne(overview.Overview{}, Options{Today: today}, is)
+				items, blocked := got.NeedsAction, got.NeedsActionBlocked
+				if stack == keySession {
+					items, blocked = got.NeedsSession, got.NeedsSessionBlocked
+				}
+				if shown := len(items) == 1; shown != c.shown || blocked != b2i(!c.shown) {
+					t.Errorf("shown %v, counted %d; want shown %v", shown, blocked, c.shown)
+				}
+			})
+		}
 	}
 }
 

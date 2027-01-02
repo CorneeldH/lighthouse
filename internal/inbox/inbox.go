@@ -253,7 +253,8 @@ func (b *builder) place(e entry) {
 		now := !res.Blocked || in.OpenQuestion || checkOnReached(e.wait, b.opt.Today)
 		b.body.NeedsAction = add(b.body.NeedsAction, &b.body.NeedsActionBlocked, it, now)
 	case issuestate.NeedsSession:
-		b.body.NeedsSession = add(b.body.NeedsSession, &b.body.NeedsSessionBlocked, it, !res.Blocked)
+		now := !res.Blocked || checkOnReached(e.wait, b.opt.Today)
+		b.body.NeedsSession = add(b.body.NeedsSession, &b.body.NeedsSessionBlocked, it, now)
 	}
 }
 
@@ -267,8 +268,8 @@ func add(stack []InboxItem, blocked *int, it InboxItem, now bool) []InboxItem {
 }
 
 // checkOnReached reports whether w is a check_on wait date on or before today; the until form
-// never counts as now. Only needs_action reads it: a fired check_on of a needs_session issue
-// comes back through the waitsweep fire, which sets needs_action.
+// never counts as now. Both stacks read it: a reached check_on date breaks the block and shows
+// the issue, in needs_action and in needs_session alike.
 func checkOnReached(w *priorities.Wait, today string) bool {
 	return w != nil && w.Form == string(waitdate.FormCheckOn) && w.Date != "" && w.Date <= today
 }
