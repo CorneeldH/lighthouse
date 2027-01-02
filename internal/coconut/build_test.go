@@ -402,3 +402,22 @@ func TestBuildSectionsNoForgeKeepsCause(t *testing.T) {
 	opts := coconut.Options{ForgeErr: errors.New("token_env GITHUB_TOKEN is empty")}
 	wantAllUnmeasured(t, buildSections(t, opts, func() { t.Setenv("PATH", t.TempDir()) }), "no forge access: token_env GITHUB_TOKEN is empty")
 }
+
+// Class: process environment. At risk: Build deriving the transcript directory of the checkout
+// from the working directory instead of from root, so the scheduled job, which runs in the
+// controller process outside any repo, fails with "repository root not found".
+func TestBuildOutsideRepoCwd(t *testing.T) {
+	base := machine(t)
+	root := installedRepo(t, filepath.Join(base, "code", "repo"))
+	t.Setenv("LIGHTHOUSE_REPO_ROOT", "")
+	outside := filepath.Join(base, "outside")
+	if err := os.MkdirAll(outside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(outside)
+	session(t, projectDir(root), "2026-12-10T10:00:00Z")
+	r := build(t, root, coconut.Options{})
+	if got := value(t, part(t, r, skillComp).Ran); got != 1 {
+		t.Errorf("ran = %d, want 1 (the session of the checkout)", got)
+	}
+}

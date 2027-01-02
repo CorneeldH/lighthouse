@@ -359,3 +359,44 @@ func TestOddTokenUsageDoesNotAbort(t *testing.T) {
 		}
 	}
 }
+
+func signalSessions(t *testing.T) []Session {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		serveJSON(w, fixture(t, "sessions_signals.json"))
+	}))
+	t.Cleanup(srv.Close)
+	got, err := Client{BaseURL: srv.URL}.Sessions(context.Background(), []string{"claude"}, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 {
+		t.Fatalf("sessions = %d", len(got))
+	}
+	return got
+}
+
+func TestSessionsDecodesSignals(t *testing.T) {
+	got := signalSessions(t)
+	if got[0].HealthGrade != "C" || got[0].HealthScore == nil || *got[0].HealthScore != 62 {
+		t.Fatalf("grade = %q score = %v", got[0].HealthGrade, got[0].HealthScore)
+	}
+	want := []FrictionCount{{"tool_failure", 4}, {"tool_retry", 3}, {"edit_churn", 2},
+		{"compaction", 2}, {"mid_task_compaction", 1}, {"failure_streak", 5}}
+	if c := got[0].Friction.Counts(); !reflect.DeepEqual(c, want) {
+		t.Fatalf("counts = %v", c)
+	}
+}
+
+func TestSessionsSignalsAbsentOrPending(t *testing.T) {
+	got := signalSessions(t)
+	if got[1].HealthGrade != "" || got[1].HealthScore != nil || got[1].SignalsPendingSince != "" {
+		t.Fatalf("second = %+v", got[1])
+	}
+	if n := len(got[1].Friction.Counts()); n != 6 {
+		t.Fatalf("zero counts still list every kind, got %d", n)
+	}
+	if got[2].SignalsPendingSince != "2026-12-01T12:05:00Z" || !got[2].EndedAt.IsZero() {
+		t.Fatalf("third = %+v", got[2])
+	}
+}

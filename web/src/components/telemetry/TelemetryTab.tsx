@@ -1,6 +1,7 @@
 import { useEffect, useState, type JSX } from 'react'
 import type { TelemetryFilter } from '@/lib/api'
 import { telemetryRoute, type TelemetryRoute } from '@/components/Tabs'
+import { AgentsviewSignalsView } from './AgentsviewSignalsView'
 import { ComponentsView } from './ComponentsView'
 import { CoverageView } from './CoverageView'
 import { TimelineView } from './TimelineView'
@@ -39,6 +40,7 @@ export function TelemetryTab(): JSX.Element {
       <section aria-label="Coverage">
         <CoverageView filter={filter} />
       </section>
+      <AgentsviewSignalsView filter={filter} />
     </div>
   )
 }
