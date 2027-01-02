@@ -118,7 +118,9 @@ events in `otel_events` heeft, wordt wel gelezen (zie *Repofilter*).
 `lighthouse.issue` bepaalt het traject, `lighthouse.chain_part` komt in `sessions.chain_part`.
 Zonder `lighthouse.issue` is de sessie ongekoppeld met `no_issue_number`. Heeft de sessie al een
 traject, dan blijft dat behouden (`KeepLink`): een OTel-pas wijzigt geen traject dat al bestaat. Een
-sessie zonder traject krijgt wel de koppeling van deze pas.
+sessie zonder traject krijgt wel de koppeling van deze pas. `lighthouse.lane` (`native`, `standard`
+of `scheduled`) staat op de run, en het trace-id staat op de run in `runs.trace_id`: een gestarte
+run krijgt beide van de dispatcher (zie [tick.md](tick.md#wat-een-run-meegeeft-in-otel)).
 
 **Tijdvensters per ketenonderdeel (#826).** De hook `session-chain-check` schrijft per sessie een
 zijbestand met vensters: een `session_start`-venster met de branch en een `skill`-venster per

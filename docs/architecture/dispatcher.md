@@ -206,6 +206,7 @@ Decision comment plus that row: the comment is posted before the action, and a f
 - The sweep removes a dirty scheduled workspace but never an issue run's, `internal/workplace/sweep_test.go:TestSweepDirtyIssueStaysScheduledGoes`.
 - The local adapter signals only processes of the same user that carry the run's mark, `internal/workplace/local/procs_linux_test.go:TestSignalSkipsOtherMark`.
 - `Remove` never deletes an adopted worktree or the local branch, `internal/workplace/local/remove_test.go:TestRemoveAdoptedLeavesWorktree`.
+- A run started on this host with `[otel_collector]` enabled exports to that collector (#823): `otelFor` (`internal/dispatch/otel.go`) mints the trace id (`runs.trace_id`, reused on a restart), writes `<StateDir>/runs/<session>/settings.json` and the carrier passes `--settings` and `TRACEPARENT`. A node run and a kenn-forge run get none of it. `CarrierVersion` is not bumped: both live in the generic `Args` and `Env`, a local target runs them unaware, and the targets that would refuse them never receive them. See *Wat een run meegeeft in OTel* in [tick.md](../tick.md#wat-een-run-meegeeft-in-otel).
 - The carrier of a run holds no token, `internal/workplace/carrier_test.go:TestCarrierHasNoToken`.
 - A node route takes the worktree path from its own forge, only as a repo toplevel, `internal/nodeserve/handler_test.go:TestResolveRejectsPathNotToplevel`.
 - The tick measures a node's raw transcript with the same code as for `self`, `internal/workplace/kennforge/mirror_test.go:TestReadTranscriptOnMirrorEqualsSource`.
