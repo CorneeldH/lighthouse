@@ -36,11 +36,12 @@ func TestParseRejectsBashAndAgent(t *testing.T) {
 }
 
 func TestParseParams(t *testing.T) {
-	c, err := parse(map[string]any{keyCommand: " /x ", keyTools: []any{"Read"}, keyMaxRuntime: "10m"})
+	c, err := parse(map[string]any{keyCommand: " /x ", keyTools: []any{"Read"}, keyMaxRuntime: "10m", keyLabels: []any{"2-area:core"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.command != "/x" || !reflect.DeepEqual(c.tools, []string{"Read"}) || c.maxRuntime != 10*time.Minute {
+	if c.command != "/x" || !reflect.DeepEqual(c.tools, []string{"Read"}) || c.maxRuntime != 10*time.Minute ||
+		!reflect.DeepEqual(c.labels, []string{"2-area:core"}) {
 		t.Errorf("config = %+v", c)
 	}
 }
@@ -51,6 +52,7 @@ func TestParseRejects(t *testing.T) {
 		keyCommand:    {keyCommand: "a\nb"},
 		keyMaxRuntime: {keyMaxRuntime: "-1m"},
 		keyTools:      {keyTools: []any{}},
+		keyLabels:     {keyLabels: []any{" "}},
 	} {
 		if _, err := parse(params); err == nil || !strings.Contains(err.Error(), name) {
 			t.Errorf("%s: err = %v, want one naming %s", name, err, name)

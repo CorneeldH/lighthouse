@@ -2,7 +2,8 @@
 // model run that reads the open issues and reports the contradictions between them that the
 // fixed rules of package contradiction cannot see, in one decision issue. It reports only: no
 // write call reaches a controlled issue. This file holds the registration, the gate, the
-// launch, the staging of the corpus and the cleanup after the session.
+// launch, the staging of the corpus and the cleanup after the session; finish.go holds Check
+// and Finish.
 package issuecontradictions
 
 import (
@@ -54,19 +55,18 @@ func (j *Job) Configure(s repoconfig.Schedule) (scheduled.Job, error) {
 // Name implements scheduled.Job.
 func (*Job) Name() string { return Name }
 
-var (
-	errUnbound = errors.New("issuecontradictions: job is not configured for a schedule (scheduled.Bind)")
-	// errNotYet fails a run of a step that is not built yet, so nothing is published half.
-	errNotYet = errors.New("issuecontradictions: this step is not implemented yet")
-)
+var errUnbound = errors.New("issuecontradictions: job is not configured for a schedule (scheduled.Bind)")
 
 // skipUnchanged is the skip of a slot whose open issues have the fingerprint of the last round.
 const skipUnchanged = "no issue changed since the last round"
 
-// runIDLayout is the time layout of a run id after "contradictions-".
-const runIDLayout = "20060102T1504"
+// runIDPrefix and runIDLayout make a run id: the prefix, then the UTC time in the layout.
+const (
+	runIDPrefix = "contradictions-"
+	runIDLayout = "20060102T1504"
+)
 
-func runIDAt(t time.Time) string { return "contradictions-" + t.UTC().Format(runIDLayout) }
+func runIDAt(t time.Time) string { return runIDPrefix + t.UTC().Format(runIDLayout) }
 
 // Gate implements scheduled.Job: it lists the open issues (no model), and skips when their
 // fingerprint equals the one of the last round. That one is in the marker of the open decision
@@ -198,19 +198,3 @@ func (j *Job) Cleanup(ctx context.Context, env scheduled.Env, dir string) error 
 
 // Allowed implements scheduled.Job: the run may write the result file and nothing else.
 func (*Job) Allowed(path string) bool { return path == resultPath }
-
-// Check implements scheduled.Job. Not built yet: no result passes.
-func (j *Job) Check(context.Context, scheduled.Env, string) error {
-	if !j.bound {
-		return errUnbound
-	}
-	return errNotYet
-}
-
-// Finish implements scheduled.Job. Not built yet: nothing is published.
-func (j *Job) Finish(context.Context, scheduled.Env, string, scheduled.Verdict) error {
-	if !j.bound {
-		return errUnbound
-	}
-	return errNotYet
-}

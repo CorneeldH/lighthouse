@@ -221,6 +221,9 @@ name = "issue-contradictions"
 job  = "issue-contradictions"
 cron = "0 7 * * 1"
 
+[schedule.params]
+labels = ["2-area:core"]
+
 # Geplande run (docs/tick.md, *Job `coconut-audit`*): kwartaalaudit op onderdelen die niets vangen, één beslisissue.
 [[schedule]]
 name = "coconut-audit"

@@ -19,6 +19,8 @@ type config struct {
 	command    string
 	tools      []string
 	maxRuntime time.Duration
+	// labels are put on the decision issue next to the needs-session label of the repo.
+	labels []string
 }
 
 func defaults() config {
@@ -34,9 +36,10 @@ const (
 	keyCommand    = "command"
 	keyTools      = "tools"
 	keyMaxRuntime = "max_runtime"
+	keyLabels     = "labels"
 )
 
-var knownKeys = []string{keyCommand, keyTools, keyMaxRuntime}
+var knownKeys = []string{keyCommand, keyTools, keyMaxRuntime, keyLabels}
 
 // strList reads a list of strings from a TOML list or one space-separated string.
 func strList(v any) ([]string, bool) {
@@ -130,6 +133,27 @@ func (r *paramReader) tools(dst *[]string) {
 	}
 }
 
+// blankLabel reports whether one label is empty or spans lines.
+func blankLabel(l string) bool {
+	return strings.TrimSpace(l) == "" || strings.ContainsAny(l, "\r\n")
+}
+
+func (r *paramReader) labels(dst *[]string) {
+	v, ok := r.params[keyLabels]
+	if !ok {
+		return
+	}
+	labels, isList := strList(v)
+	switch {
+	case !isList:
+		r.bad(keyLabels, "must be a list of strings")
+	case slices.ContainsFunc(labels, blankLabel):
+		r.bad(keyLabels, "must hold non-empty one-line labels")
+	default:
+		*dst = labels
+	}
+}
+
 // parse validates params over the defaults. It reports every problem; an unknown key is a
 // problem (a typo would else run with the default silently).
 func parse(params map[string]any) (config, error) {
@@ -139,5 +163,6 @@ func parse(params map[string]any) (config, error) {
 	r.command(&c.command)
 	r.maxRuntime(&c.maxRuntime)
 	r.tools(&c.tools)
+	r.labels(&c.labels)
 	return c, errors.Join(r.errs...)
 }
