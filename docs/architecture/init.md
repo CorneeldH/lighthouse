@@ -71,7 +71,7 @@ uses (`lighthouse.toml`, `host.toml`).
 `python3 .lighthouse/scripts/gate_python.py -- uv run pytest -q` when `gate_python.py` is installed
 (`rewriteGateDefault`, `internal/initcmd/gatecommand.go`); any other command stays literal.
 
-`internal/policy` resolves `[policy] source` and `ref`: a git repository plus path (`github:owner/repo[/path]`, `file:///dir[#path]`, `<url-or-dir>[#path]`) and a full commit sha, fetched per sha into `<state>/lighthouse/policy/<sha>-<hash8>/` and checked for a `policy.toml` with `format = 1`. `ref` moves only on purpose: an interactive `--upgrade` proposes it, `--policy-update` does it, `--yes` alone never. See [policy.md](../policy.md).
+`internal/policy` resolves `[policy] source` and `ref`: a git repository plus path (`github:owner/repo[/path]`, `file:///dir[#path]`, `<url-or-absolute-dir>[#path]`; a relative path, a leading `-` and `<helper>::` are refused) and a full commit sha, fetched per sha into `<state>/lighthouse/policy/<sha>-<hash8>/` and checked for a `policy.toml` with `format = 1`. `ref` moves only on purpose: an interactive `--upgrade` proposes it, `--policy-update` does it, `--yes` alone never. See [policy.md](../policy.md).
 
 ## Main flows
 
@@ -108,7 +108,8 @@ uses (`lighthouse.toml`, `host.toml`).
   typo (`<file>: unknown key <key>`); a repo older than the binary is a typo too; only a repo
   newer than the binary gives the one version message, `lighthouse self-update`. Tables another reader owns
   (`controller`, `experiment`, `map`, `pins`, `schedule`, `vuln_scan`) are skipped by `config.Load`; only
-  `controller.triage`, `schedule`, `experiment` and `map` get their own strict reader (known follow-up for the rest). The free-form tables (`components`, the option tables) are not checked.
+  `controller.triage`, `schedule`, `experiment` and `map` have their own strict reader, so `controller` (the rest),
+  `pins` and `vuln_scan` are not strictly checked yet (known follow-up). The free-form tables (`components`, the option tables) are not checked.
   `config.RemovedKeys` lists the keys that left the schema; a key with a `Hint` names its own cleanup
   route, any other is removed by `init --upgrade` (`projectconfig.RemoveKeys`), which reports each key.
   `init` reads with `config.LoadTolerant`, so a repo with a stale key can still be upgraded.
