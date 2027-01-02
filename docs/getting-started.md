@@ -365,6 +365,8 @@ command = "<your test command>"
 | `forge.board` | Optional: a GitHub Project board the skills move issues on. |
 | `forge.status` | `board` (default) or `labels`. With `labels` the status of an issue is a label and there is no board: see [Labelstatus instead of a board](#labelstatus-instead-of-a-board). |
 
+The `[policy]` keys (`policy.source`, `policy.ref`) refer to a shared policy repo: see [policy.md](policy.md).
+
 `[forge.board]` is not in the example. When you add it, it needs `project_number`, `project_id`,
 `status_field_id`, and `status_options` with an option ID for each of `To do`, `In progress`
 and `Done`. `On hold` is no longer needed: parking is the `blocked_issue` label on `Controller`.

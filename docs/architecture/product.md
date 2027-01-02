@@ -114,7 +114,7 @@ direction IDs a spec or plan cites, and the CLA gate on contributions.
   draws the maps from hand-written JSON in `docs/site/data/`. The node tests
   (`node --test "docs/site/test/*.test.mjs"`) compare that JSON with `pack/`, `hooks.json`,
   `config.py`, `build.yml` and `internal/initcmd/testdata/places.golden`, so a map cannot go stale
-  silently; run them after touching `docs/site/`. `tools/servedir` serves it locally.
+  silently; run them after touching `docs/site/` (a reader listed for a key, a skill too, must name it in its text). `tools/servedir` serves it locally.
 - **The install page.** `docs/site/install.html` leads with a block per platform that downloads the binary and `SHA256SUMS` from `releases/latest/download/`, verifies the checksum and only
   then moves the binary to `~/.local/bin`. `docs/site/platform.js` picks the platform;
   `docs/site/download.js` opens that block and fills the release label.

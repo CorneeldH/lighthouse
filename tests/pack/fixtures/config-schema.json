@@ -13,6 +13,14 @@
    "str"
   ],
   [
+   "policy.source",
+   "str"
+  ],
+  [
+   "policy.ref",
+   "str"
+  ],
+  [
    "paths.specs",
    "str"
   ],
