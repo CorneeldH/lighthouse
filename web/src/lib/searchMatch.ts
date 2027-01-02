@@ -35,7 +35,9 @@ export function hasQuery(q: SearchQuery): boolean {
 }
 
 function repoMatches(given: string, repo: string): boolean {
-  return repo === given || repo.endsWith(`/${given}`)
+  const r = repo.toLowerCase()
+  const g = given.toLowerCase()
+  return r === g || r.endsWith(`/${g}`)
 }
 
 export function isNumberHit(q: SearchQuery, d: SearchDoc): boolean {

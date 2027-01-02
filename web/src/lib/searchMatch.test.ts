@@ -51,6 +51,14 @@ describe('matchesSearch', () => {
     expect(matchesSearch(parseQuery('123'), doc({ number: 123 }))).toBe(true)
   })
 
+  it('compares the repo case-insensitively, like the text', () => {
+    const hit = doc({ repo: 'CorneelDH/Lighthouse', number: 12 })
+    expect(matchesSearch(parseQuery('corneeldh/lighthouse#12'), hit)).toBe(true)
+    expect(matchesSearch(parseQuery('LIGHTHOUSE#12'), hit)).toBe(true)
+    expect(isNumberHit(parseQuery('lighthouse#12'), hit)).toBe(true)
+    expect(matchesSearch(parseQuery('lighthouse#13'), hit)).toBe(false)
+  })
+
   it('points repo#n at one issue only', () => {
     const hit = doc({ repo: 'o/repo', number: 123 })
     const other = doc({ repo: 'o/other', number: 123 })
