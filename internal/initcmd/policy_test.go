@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -86,7 +87,7 @@ func TestInitPolicyFlagWritesSourceAndRef(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("init: %d %s", r.code, r.err)
 	}
-	if !strings.Contains(r.out, "+source = \""+src+"\"") || !strings.Contains(r.out, "+ref = \""+sha+"\"") {
+	if !strings.Contains(r.out, "+source = "+strconv.Quote(src)) || !strings.Contains(r.out, "+ref = \""+sha+"\"") {
 		t.Errorf("diff lacks source and ref %s:\n%s", sha, r.out)
 	}
 	if got := read(t, root, "lighthouse.toml"); !strings.Contains(got, "ref = \""+sha+"\"") {
@@ -100,13 +101,13 @@ func TestInitPolicyFlagWritesSourceAndRef(t *testing.T) {
 // Fails when a first init ignores [policy] source of host.toml, or --upgrade adds it.
 func TestInitProposesHostPolicySource(t *testing.T) {
 	src, sha := policySource(t)
-	write(t, filepath.Dir(hostTOMLFor(t)), "host.toml", "[policy]\nsource = \""+src+"\"\n")
+	write(t, filepath.Dir(hostTOMLFor(t)), "host.toml", "[policy]\nsource = "+strconv.Quote(src)+"\n")
 	root := newRepo(t)
 	r := run(t, root, "", yes)
 	if r.code != 0 {
 		t.Fatalf("init: %d %s", r.code, r.err)
 	}
-	if !strings.Contains(r.out, "+source = \""+src+"\"") || !strings.Contains(r.out, "+ref = \""+sha+"\"") {
+	if !strings.Contains(r.out, "+source = "+strconv.Quote(src)) || !strings.Contains(r.out, "+ref = \""+sha+"\"") {
 		t.Errorf("first init does not propose the host policy:\n%s", r.out)
 	}
 
@@ -117,7 +118,7 @@ func TestInitProposesHostPolicySource(t *testing.T) {
 	if r := run(t, bare, "", yes); r.code != 0 {
 		t.Fatalf("init without host policy: %d %s", r.code, r.err)
 	}
-	write(t, filepath.Dir(hostTOMLFor(t)), "host.toml", "[policy]\nsource = \""+src+"\"\n")
+	write(t, filepath.Dir(hostTOMLFor(t)), "host.toml", "[policy]\nsource = "+strconv.Quote(src)+"\n")
 	r = run(t, bare, "", upgradeYes)
 	if r.code != 0 || !strings.Contains(r.out, "No changes.") {
 		t.Errorf("upgrade proposed the host policy: exit %d\n%s", r.code, r.out)
@@ -197,7 +198,7 @@ func TestInitPolicyFlagOverridesExistingPolicy(t *testing.T) {
 		t.Fatalf("upgrade --policy: %d %s", r.code, r.err)
 	}
 	got := read(t, root, "lighthouse.toml")
-	if !strings.Contains(got, "source = \""+src+"\"") || !strings.Contains(got, "ref = \""+sha+"\"") {
+	if !strings.Contains(got, "source = "+strconv.Quote(src)) || !strings.Contains(got, "ref = \""+sha+"\"") {
 		t.Errorf("want source %s and ref %s:\n%s", src, sha, got)
 	}
 	if strings.Contains(got, "github:o/old") || strings.Contains(got, old) {
