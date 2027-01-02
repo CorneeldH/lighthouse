@@ -73,7 +73,7 @@ func TestTrainSplitRunsOnScheduleNotOnMilestone(t *testing.T) {
 		job := jobOf(t, trainFile, name)
 		mustNotContain(t, "job "+name, job, "github.event.milestone")
 		if name != "plan" {
-			mustContain(t, "job "+name, job, "always()", "needs.plan.result == 'success'")
+			mustContain(t, "job "+name, job, "!cancelled()", "needs.plan.result == 'success'")
 		}
 	}
 }
