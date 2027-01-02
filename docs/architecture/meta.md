@@ -4,6 +4,7 @@ summary: "This repo as a fast loop for agents: CI and its domains, the dogfood c
 packages:
   - ci/changelog
   - ci/domains
+  - ci/guidepin
   - ci/loop_roadmap
   - e2e
   - internal/architecture
@@ -52,6 +53,7 @@ paths:
 |---|---|
 | [ci/changelog](../../ci/changelog) | Command changelog parses changelog fragments in `changelog.d/*.md` and checks that a PR adds one. |
 | [ci/domains](../../ci/domains) | Command domains sorts changed paths into the domains web, pack-python and go, for the jobs of CI. |
+| [ci/guidepin](../../ci/guidepin) | Command guidepin pins the install guide of the site to a release. |
 | [ci/loop_roadmap](../../ci/loop_roadmap) | Command loop_roadmap checks that the roadmap layer of the loop map matches the issues labelled `loop`. |
 | [e2e](../../e2e) | Package e2e proves the DoD of M0 (a) on a fresh repository: `lighthouse init --yes` installs main-commit-gate, the command registered in .claude/settings.json (`run.sh main-commit-gate`, which runs the lighthouse on the PATH: the binary built here) blocks a commit on main, and `lighthouse init --upgrade` right after gives an empty diff. |
 | [internal/architecture](../../internal/architecture) | Package architecture generates and checks the architecture docs: one system doc and one doc per area, whose code-derived parts come from the code itself. |
@@ -101,10 +103,8 @@ SHA. A manual merge by a person bypasses it.
 
 ## Main flows
 
-- **CI per domain.** `ci/domains` sorts the changed paths of a PR into the domains web,
-  pack-python and go; `.github/workflows/ci.yml` starts only the jobs of the touched domains.
-- **Changelog and release notes.** Every PR adds a fragment to `changelog.d/`; `ci/changelog`
-  checks that, assembles the notes and drives the release train.
+- **CI per domain.** `ci/domains` sorts the changed paths of a PR into the domains web, pack-python and go; `.github/workflows/ci.yml` starts only the jobs of the touched domains.
+- **Changelog and release notes.** Every PR adds a fragment to `changelog.d/`; `ci/changelog` checks that, assembles the notes and drives the release train.
 - **Literal lists.** `ci/literal-grep.sh` refuses a literal from `ci/literal-denylist.txt`
   (such as the owner name) in `pack/`; `ci/literal-allowlist.txt` lets through one exact line
   per entry, `<path>:<line text>`. A pack skill that links an absolute docs URL, such as the
