@@ -169,6 +169,18 @@ func TestGateMarkerWinsOverHistory(t *testing.T) {
 	}
 }
 
+// Classification: behaviour. Fails if a decision issue whose marker does not parse makes Gate
+// skip: it carries no fingerprint, so the round must run and measure again.
+func TestGateRunsOnMalformedMarker(t *testing.T) {
+	r := newRig(t)
+	r.issue(9, jobLogin, Name, `<!-- lighthouse: {"kind":"`+Name+`","fingerprint": -->`+"\n\nkandidaten", decisionLabel)
+	fp := r.fingerprint()
+	v := gate(t, r, r.env())
+	if v.Skip != "" || v.Head != fp || v.RunID == "" {
+		t.Fatalf("Verdict = %+v, want no skip, Head %s and a RunID", v, fp)
+	}
+}
+
 // Classification: error path. Fails if Gate without a forge, without the decision label or on a
 // forge error skips or runs instead of failing (the tick must keep the slot).
 func TestGateErrors(t *testing.T) {

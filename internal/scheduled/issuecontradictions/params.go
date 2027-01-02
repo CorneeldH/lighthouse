@@ -29,7 +29,14 @@ func defaults() config {
 	}
 }
 
-var knownKeys = []string{"command", "tools", "max_runtime"}
+// The params keys.
+const (
+	keyCommand    = "command"
+	keyTools      = "tools"
+	keyMaxRuntime = "max_runtime"
+)
+
+var knownKeys = []string{keyCommand, keyTools, keyMaxRuntime}
 
 // strList reads a list of strings from a TOML list or one space-separated string.
 func strList(v any) ([]string, bool) {
@@ -71,52 +78,52 @@ func (r *paramReader) unknownKeys() {
 }
 
 func (r *paramReader) command(dst *string) {
-	v, ok := r.params["command"]
+	v, ok := r.params[keyCommand]
 	if !ok {
 		return
 	}
 	s, isStr := v.(string)
 	switch {
 	case !isStr:
-		r.bad("command", "must be a string")
+		r.bad(keyCommand, "must be a string")
 	case strings.ContainsAny(s, "\r\n"):
-		r.bad("command", "must be one line")
+		r.bad(keyCommand, "must be one line")
 	case strings.TrimSpace(s) == "":
-		r.bad("command", "must not be empty")
+		r.bad(keyCommand, "must not be empty")
 	default:
 		*dst = strings.TrimSpace(s)
 	}
 }
 
 func (r *paramReader) maxRuntime(dst *time.Duration) {
-	v, ok := r.params["max_runtime"]
+	v, ok := r.params[keyMaxRuntime]
 	if !ok {
 		return
 	}
 	s, isStr := v.(string)
 	d, err := time.ParseDuration(s)
 	if !isStr || err != nil || d <= 0 {
-		r.bad("max_runtime", "must be a positive duration such as \"30m\"")
+		r.bad(keyMaxRuntime, "must be a positive duration such as \"30m\"")
 		return
 	}
 	*dst = d
 }
 
 func (r *paramReader) tools(dst *[]string) {
-	v, ok := r.params["tools"]
+	v, ok := r.params[keyTools]
 	if !ok {
 		return
 	}
 	tools, isList := strList(v)
 	switch {
 	case !isList:
-		r.bad("tools", "must be a list of strings or one string")
+		r.bad(keyTools, "must be a list of strings or one string")
 	case len(tools) == 0:
-		r.bad("tools", "must not be empty")
+		r.bad(keyTools, "must not be empty")
 	default:
 		for _, t := range tools {
 			if !slices.Contains(allowedTools, t) {
-				r.bad("tools", "%s is not allowed; only %s", scheduled.ShowPath(t), strings.Join(allowedTools, ", "))
+				r.bad(keyTools, "%s is not allowed; only %s", scheduled.ShowPath(t), strings.Join(allowedTools, ", "))
 			}
 		}
 		*dst = tools

@@ -24,11 +24,11 @@ func TestParseDefaults(t *testing.T) {
 // unattended agent: with either it could write to a controlled issue.
 func TestParseRejectsBashAndAgent(t *testing.T) {
 	for _, tool := range []string{"Bash", "Agent"} {
-		_, err := parse(map[string]any{"tools": []any{"Read", tool}})
+		_, err := parse(map[string]any{keyTools: []any{"Read", tool}})
 		if err == nil || !strings.Contains(err.Error(), tool) {
 			t.Errorf("tools [Read %s]: err = %v, want one naming %s", tool, err, tool)
 		}
-		_, err = parse(map[string]any{"tools": tool})
+		_, err = parse(map[string]any{keyTools: tool})
 		if err == nil || !strings.Contains(err.Error(), tool) {
 			t.Errorf("tools %q: err = %v, want one naming %s", tool, err, tool)
 		}
@@ -36,7 +36,7 @@ func TestParseRejectsBashAndAgent(t *testing.T) {
 }
 
 func TestParseParams(t *testing.T) {
-	c, err := parse(map[string]any{"command": " /x ", "tools": []any{"Read"}, "max_runtime": "10m"})
+	c, err := parse(map[string]any{keyCommand: " /x ", keyTools: []any{"Read"}, keyMaxRuntime: "10m"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,9 +48,9 @@ func TestParseParams(t *testing.T) {
 func TestParseRejects(t *testing.T) {
 	for name, params := range map[string]map[string]any{
 		"comand":      {"comand": "/x"},
-		"command":     {"command": "a\nb"},
-		"max_runtime": {"max_runtime": "-1m"},
-		"tools":       {"tools": []any{}},
+		keyCommand:    {keyCommand: "a\nb"},
+		keyMaxRuntime: {keyMaxRuntime: "-1m"},
+		keyTools:      {keyTools: []any{}},
 	} {
 		if _, err := parse(params); err == nil || !strings.Contains(err.Error(), name) {
 			t.Errorf("%s: err = %v, want one naming %s", name, err, name)
