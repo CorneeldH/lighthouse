@@ -56,7 +56,7 @@ func ComponentsView(ctx context.Context, s Source, f Filter) (ComponentsReport, 
 	if err != nil {
 		return ComponentsReport{}, err
 	}
-	rep.Blocks = orEmpty(rep.Blocks)
+	rep.Blocks, rep.Validation = orEmpty(rep.Blocks), orEmpty(rep.Validation)
 	if rep.Machines, err = machinesOf(ctx, s); err != nil {
 		return ComponentsReport{}, err
 	}

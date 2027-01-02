@@ -466,12 +466,22 @@
           },
           "options": {
             "$ref": "#/components/schemas/Options"
+          },
+          "validation": {
+            "items": {
+              "$ref": "#/components/schemas/Validation"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [
           "blocks",
           "options",
-          "machines"
+          "machines",
+          "validation"
         ],
         "type": "object"
       },
@@ -1037,6 +1047,9 @@
           "recovery_items": {
             "$ref": "#/components/schemas/Measure"
           },
+          "recovery_items_per_100_lines": {
+            "$ref": "#/components/schemas/Measure"
+          },
           "review_cost": {
             "$ref": "#/components/schemas/Measure"
           },
@@ -1070,6 +1083,7 @@
           "review_cost",
           "recovered",
           "recovery_items",
+          "recovery_items_per_100_lines",
           "questions",
           "active",
           "human_wait"
@@ -3400,6 +3414,40 @@
           "tokens",
           "cost",
           "cost_kind"
+        ],
+        "type": "object"
+      },
+      "Validation": {
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "type": "string"
+          },
+          "kappa": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "labeled": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "total": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "repo",
+          "kappa",
+          "date",
+          "labeled",
+          "total"
         ],
         "type": "object"
       },

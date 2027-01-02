@@ -98,6 +98,7 @@ export interface Group {
   questions: Measure;
   recovered: Measure;
   recovery_items: Measure;
+  recovery_items_per_100_lines: Measure;
   review_cost: Measure;
   reviews: number;
   trajectories: number;
@@ -257,12 +258,23 @@ export interface Options {
   sizes: string[] | null;
 }
 
+export interface Validation {
+  date: string;
+  /** @nullable */
+  kappa: number | null;
+  labeled: number;
+  repo: string;
+  total: number;
+}
+
 export interface ComponentsReport {
   /** @nullable */
   blocks: Block[] | null;
   /** @nullable */
   machines: MachineSeen[] | null;
   options: Options;
+  /** @nullable */
+  validation: Validation[] | null;
 }
 
 export interface CoverageLine {

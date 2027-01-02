@@ -648,3 +648,40 @@ func TestComponentsReviewRunAndPartCountOnce(t *testing.T) {
 	}
 	wantValue(t, "ReviewCost", g.ReviewCost, 0.5, 1)
 }
+
+func TestComponentsRecoveryItemsPer100Lines(t *testing.T) {
+	db, f := newFixture(t)
+	lines := func(n int) *int { return &n }
+	add := func(issue int, model string, codeLines *int, items ...string) {
+		id := f.addTrajectory("o/r", issue)
+		f.addUsage(ofRun(f.addRun(id, "standard", at(0), at(1))), model, 100, nil, "")
+		f.addRecovery(id, issue, "recovered", at(10), codeLines, items...)
+	}
+	add(1, "measured", lines(200), "fix", "fix", "fix")
+	add(2, "measured", lines(300), "fix")
+	add(3, "measured", nil, "fix")
+	add(4, "unmeasured", nil, "fix")
+	add(5, "empty", lines(0), "fix")
+	// One of two PRs without measured lines: the trajectory does not count.
+	add(6, "partly", lines(100), "fix")
+	f.addRecovery(6, 60, "none", at(11), nil)
+	// A closed PR and an open one: the trajectory is not closed.
+	add(7, "running", lines(100), "fix")
+	f.addRecovery(7, 70, "open", at(11), lines(100))
+
+	b := blockOf(t, Components(load(t, db), Filter{}), "model")
+
+	wantValue(t, "per 100 lines", groupOf(t, b, "measured").RecoveryItemsPer100Lines, 0.8, 2)
+	for name, reason := range map[string]string{
+		"unmeasured": ReasonNoCodeLines,
+		"empty":      ReasonNoCodeLines,
+		"partly":     ReasonNoCodeLines,
+		"running":    ReasonNoClosed,
+	} {
+		m := groupOf(t, b, name).RecoveryItemsPer100Lines
+		wantNull(t, name, m, 0)
+		if m.Reason != reason {
+			t.Errorf("%s reason = %q; want %q", name, m.Reason, reason)
+		}
+	}
+}
