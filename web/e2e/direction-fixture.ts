@@ -21,11 +21,11 @@ function directionBody(): unknown {
       branch: 'main',
       default_branch: 'main',
       dirty: true,
-      on_origin: false,
+      on_origin: true,
       findings: ['docs/developer/strategy.md:48: S2 has no column', 'docs/developer/areas/web.md:5: the crux is empty'],
       strategy: {
         path: 'docs/developer/strategy.md',
-        url: `${BLOB}/strategy.md`,
+        url: '',
         diagnosis: {
           text: 'Agents write the code, so the scarce thing is the attention of the person who steers them and reads what they made.\n\n- **intent**: knowing what you want;\n- taste.',
           line: 8,
