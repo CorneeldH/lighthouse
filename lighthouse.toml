@@ -238,6 +238,10 @@ name = "map-review"
 job  = "map-review"
 cron = "0 4 * * 1"
 
+# De stem van de demo-video: deze repo kiest de gekloonde stem op naam; de pack-standaard blijft Bart (#1162).
+[demo_video]
+voice = "Corneel A"
+
 # De catalogus van lighthouse en de perspectieven die ernaar verwijzen (#867): `lighthouse map check`.
 [[map]]
 name = "catalog"
