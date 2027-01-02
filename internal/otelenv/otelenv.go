@@ -1,5 +1,6 @@
-// Package otelenv holds the pure logic of the OTel block that init writes: the environment
-// every contributor of a repo shares, and the merge of the user's own resource attributes.
+// Package otelenv holds the pure logic of the OTel block that init writes: the environment of the
+// user settings, the one every contributor of a repo shares, and the merge of the user's own
+// resource attributes.
 // It does no I/O and imports no lighthouse package.
 package otelenv
 
@@ -29,10 +30,11 @@ const repoAttribute = "lighthouse.repo"
 // Pair is one environment variable.
 type Pair struct{ Key, Value string }
 
-// SharedEnv is the environment that is the same for everyone in the repo, in a fixed order.
-// KeyAttributes is present only when repo is not empty.
-func SharedEnv(repo string) []Pair {
-	env := []Pair{
+// UserEnv is the environment that turns the telemetry on and sends it to the local collector, in a
+// fixed order. Claude Code ignores these keys in project and local settings, so they belong in the
+// user settings; the values are the same for everyone.
+func UserEnv() []Pair {
+	return []Pair{
 		{KeyEnable, "1"},
 		{KeyMetrics, "otlp"},
 		{KeyLogs, "otlp"},
@@ -40,10 +42,15 @@ func SharedEnv(repo string) []Pair {
 		{KeyEndpoint, LocalEndpoint},
 		{KeyToolDetails, "1"},
 	}
-	if repo != "" {
-		env = append(env, Pair{KeyAttributes, repoAttribute + "=" + repo})
+}
+
+// SharedEnv is the environment of the project settings, the same for everyone in the repo:
+// KeyAttributes with lighthouse.repo=<repo>, nothing when repo is empty.
+func SharedEnv(repo string) []Pair {
+	if repo == "" {
+		return nil
 	}
-	return env
+	return []Pair{{KeyAttributes, repoAttribute + "=" + repo}}
 }
 
 // MergeAttributes returns the value of OTEL_RESOURCE_ATTRIBUTES: the pairs of user in their

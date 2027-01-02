@@ -237,7 +237,7 @@ func writeOtelEnv(o Options, root, repo string, have created.Created, found bool
 // personal file only when it exists and this user chose claude_env = true: a record of it may be
 // a colleague's.
 func envTargets(o Options, root, repo string, oc hostconfig.OtelCollector, records map[string]string) []envTarget {
-	shared := envTarget{rel: o.files.settings(), want: otelenv.SharedEnv(repo), mayAdd: !o.Upgrade || hasRecordIn(records, o.files.settings())}
+	shared := envTarget{rel: o.files.settings(), want: append(otelenv.UserEnv(), otelenv.SharedEnv(repo)...), mayAdd: !o.Upgrade || hasRecordIn(records, o.files.settings())}
 	if o.files.local {
 		if v := personalAttributes(o, root, repo); v != "" {
 			shared.want = withPair(shared.want, otelenv.KeyAttributes, v)

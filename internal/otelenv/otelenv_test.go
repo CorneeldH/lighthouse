@@ -28,10 +28,8 @@ func TestMergeAttributes_emptyUser(t *testing.T) {
 	}
 }
 
-func TestSharedEnv_noUserValue(t *testing.T) {
-	seen := map[string]string{}
-	for _, p := range SharedEnv("o/r") {
-		seen[p.Key] = p.Value
+func TestUserEnv_noUserValue(t *testing.T) {
+	for _, p := range UserEnv() {
 		if p.Key == KeyEndpoint {
 			if p.Value != LocalEndpoint {
 				t.Errorf("endpoint %q, want %q", p.Value, LocalEndpoint)
@@ -42,19 +40,16 @@ func TestSharedEnv_noUserValue(t *testing.T) {
 			t.Errorf("%s carries %q", p.Key, p.Value)
 		}
 	}
-	if seen[KeyAttributes] != "lighthouse.repo=o/r" {
-		t.Errorf("attributes %q", seen[KeyAttributes])
-	}
-	if seen[KeyEnable] != "1" || seen[KeyProtocol] != "http/protobuf" {
-		t.Errorf("unexpected env %v", seen)
-	}
 }
 
-func TestSharedEnv_noRepo(t *testing.T) {
-	for _, p := range SharedEnv("") {
-		if p.Key == KeyAttributes {
-			t.Fatalf("%s present without repo", KeyAttributes)
-		}
+// The project settings get only the repo attribute: Claude Code ignores the other keys there.
+func TestSharedEnv_onlyAttributes(t *testing.T) {
+	want := []Pair{{"OTEL_RESOURCE_ATTRIBUTES", "lighthouse.repo=o/r"}}
+	if got := SharedEnv("o/r"); !reflect.DeepEqual(got, want) {
+		t.Errorf("SharedEnv(o/r) = %v, want %v", got, want)
+	}
+	if got := SharedEnv(""); len(got) != 0 {
+		t.Errorf("SharedEnv(\"\") = %v, want none", got)
 	}
 }
 
@@ -71,8 +66,8 @@ func TestFingerprint_stable(t *testing.T) {
 	}
 }
 
-func TestSharedEnv_exactPairs(t *testing.T) {
-	base := []Pair{
+func TestUserEnv_exactPairs(t *testing.T) {
+	want := []Pair{
 		{"CLAUDE_CODE_ENABLE_TELEMETRY", "1"},
 		{"OTEL_METRICS_EXPORTER", "otlp"},
 		{"OTEL_LOGS_EXPORTER", "otlp"},
@@ -80,12 +75,8 @@ func TestSharedEnv_exactPairs(t *testing.T) {
 		{"OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:4318"},
 		{"OTEL_LOG_TOOL_DETAILS", "1"},
 	}
-	withRepo := append(append([]Pair{}, base...), Pair{"OTEL_RESOURCE_ATTRIBUTES", "lighthouse.repo=o/r"})
-	if got := SharedEnv("o/r"); !reflect.DeepEqual(got, withRepo) {
-		t.Errorf("SharedEnv(o/r) = %v, want %v", got, withRepo)
-	}
-	if got := SharedEnv(""); !reflect.DeepEqual(got, base) {
-		t.Errorf("SharedEnv(\"\") = %v, want %v", got, base)
+	if got := UserEnv(); !reflect.DeepEqual(got, want) {
+		t.Errorf("UserEnv() = %v, want %v", got, want)
 	}
 }
 
