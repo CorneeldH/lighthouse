@@ -295,7 +295,7 @@ sorting. Decisions refer only to that ID (step 3); a verification round also car
 Codex runs through `lighthouse review-run --kind spec`: one fixed command shape that handles the
 prompt substitution, the clean `CODEX_HOME`, `--sandbox read-only` and `--output-schema`. The raw
 review stays in `OUT`; read it only when a finding is unclear. `lighthouse review-run --kind spec
---verify <spec> <n> <OUT> <PRIOR> --context <ATTEMPT>/round-<n>.fixes.diff` runs it with the verification prompt and the verification schema; only the `.agents`
+--verify --issue <issue> <spec> <n> <OUT> <PRIOR> --context <ATTEMPT>/round-<n>.fixes.diff` runs it with the verification prompt and the verification schema; only the `.agents`
 variant uses it, where no Opus subagent exists.
 
 **The allowlist, or the background round stalls on a prompt.** Codex cannot run inside the

@@ -526,6 +526,12 @@ func TestReviewSkillCallsTheRunnerWithKindAndVerify(t *testing.T) {
 			dir := "--skill-dir .agents/skills/lighthouse-review-" + k
 			wantAll(t, f, "lighthouse review-run --kind "+k+" "+dir+" --issue <issue>", "lighthouse review-run --kind "+k+" --verify "+dir+" --issue <issue>")
 		}
+		// Also a call wrapped over lines: every one that names its <spec> or <plan> carries the issue.
+		for _, c := range regexp.MustCompile("lighthouse review-run [^`]*?<"+k+">").FindAllString(f, -1) {
+			if !strings.Contains(c, " --issue <issue> ") {
+				t.Errorf("call without --issue: %s", c)
+			}
+		}
 		calls := reviewRunCall.FindAllStringSubmatch(body, -1)
 		if len(calls) == 0 {
 			t.Fatal("no lighthouse review-run call")
