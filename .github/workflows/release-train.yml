@@ -1,5 +1,6 @@
-# The release train for lighthouse (#582): splits a release branch off main when a release
-# milestone closes, and then looks every hour at each release/vX.Y and does what its state asks:
+# The release train for lighthouse (#582, #1312): once a week, in the first hourly run of the ISO
+# week with something releasable on main, it cuts a release branch release/v0.YYWW off main; every
+# hour it then looks at each release/vX.Y and does what its state asks:
 # tag a release candidate, open or close the release PR, open a patch PR for a critical fix, or
 # repeat the release of a merged release PR that got no tag. All decisions are in ci/changelog
 # (`split`, `reconcile`, `next`); this file only runs what they print. See docs/releasing.md.
@@ -11,8 +12,6 @@
 name: release-train
 
 on:
-  milestone:
-    types: [closed]
   schedule:
     - cron: "17 * * * *"
   workflow_dispatch:
@@ -41,11 +40,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Cuts release/vX.Y off main for a release milestone (`Release: ja` in its description), or for
-  # a dispatch. While the previous release candidate has no release yet, main is merged into that
-  # branch instead and the next rc follows. Nothing releasable: no branch, and the run says so.
+  # Cuts the release branch of this ISO week off main, from the hourly schedule or a dispatch. A
+  # week that already has its branch, or nothing releasable on main, gives no branch, and the run
+  # says so; that makes the hourly repeats within a week harmless.
   split:
-    if: github.event_name == 'milestone' || (github.event_name == 'workflow_dispatch' && inputs.action == 'split')
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.action == 'split')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -66,21 +65,13 @@ jobs:
           cache: false
       - id: split
         env:
-          EVENT: ${{ github.event_name }}
           KIND: ${{ inputs.kind }}
-          DESCRIPTION: ${{ github.event.milestone.description }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
-          kind=$KIND
-          if [ "$EVENT" = milestone ]; then
-            kind=minor
-            if [ "$(go run ./ci/changelog milestone-release --description "$DESCRIPTION")" != yes ]; then
-              echo "::notice::split: the milestone has no line 'Release: ja', nothing is split"
-              exit 0
-            fi
-          fi
+          # The schedule has no inputs: its cut is a minor one.
+          kind=${KIND:-minor}
           verdict=$(go run ./ci/changelog split --kind "$kind")
           read -r action branch rc <<< "$verdict"
           case "$action" in
@@ -90,16 +81,6 @@ jobs:
               ;;
             split)
               git push origin "HEAD:refs/heads/$branch"
-              ;;
-            merge)
-              git fetch origin "$branch"
-              git checkout -B "$branch" "origin/$branch"
-              if ! git merge --no-edit --no-ff origin/main; then
-                git merge --abort
-                echo "::error::split: main does not merge into $branch without a conflict; merge it by hand, the next run tags the rc" >&2
-                exit 1
-              fi
-              git push origin "$branch"
               ;;
             *)
               echo "split: unexpected verdict '$verdict'" >&2
@@ -120,9 +101,12 @@ jobs:
       tag: ${{ needs.split.outputs.tag }}
       ref: ${{ needs.split.outputs.ref }}
 
-  # Reads the state of every release branch and says per branch what to do; changes nothing.
+  # Reads the state of every release branch and says per branch what to do; changes nothing. It
+  # waits for the cut of the same run (the rc tag comes from split-rc), so it sees the new branch
+  # and its rc, but a skipped or failed cut does not stop it.
   plan:
-    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.action != 'split')
+    needs: [split, split-rc]
+    if: always() && !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.action != 'split'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -207,9 +191,11 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
   # A new release candidate for a branch that got a commit after its newest rc.
+  # `plan` hangs behind split, which a dispatch of reconcile or release skips and which can fail;
+  # without !cancelled() the implicit success() would skip this job too.
   tag-rc:
     needs: plan
-    if: needs.plan.outputs.rc != '[]'
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.rc != '[]' }}
     strategy:
       fail-fast: false
       matrix:
@@ -226,7 +212,7 @@ jobs:
   # lighthouse.toml: a PR opened with GITHUB_TOKEN starts no CI run, and the PR could never merge.
   pr:
     needs: plan
-    if: needs.plan.outputs.prs != '[]'
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.prs != '[]' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -273,7 +259,7 @@ jobs:
           case "$ACTION" in
             close-release-pr)
               for n in $(gh pr list --repo "$REPO" --base "$BRANCH" --state open --json number,title --jq '.[] | select(.title | test("^chore\\(release\\): v")) | .number'); do
-                gh pr close "$n" --repo "$REPO" --comment "<!-- release-train:auto-closed --> Er is een nieuwe commit op $BRANCH gekomen; deze release-PR is gesloten en er opent een nieuwe (bij een rc na de wachttijd van de nieuwe rc, bij een patch meteen)."
+                gh pr close "$n" --repo "$REPO" --comment "<!-- release-train:auto-closed --> Deze release-PR is gesloten: er is een nieuwe commit op $BRANCH gekomen, of een nieuwere week is al uitgebracht; zo nodig opent er een nieuwe (bij een rc na de wachttijd van de nieuwe rc, bij een patch meteen). Een oudere branch waarvan een nieuwere week al is uitgebracht krijgt geen nieuwe."
               done
               exit 0
               ;;
@@ -311,7 +297,7 @@ jobs:
   # build and the sync (release.yml), or only the sync when the tag stands but main lacks it.
   release:
     needs: plan
-    if: needs.plan.outputs.release != '[]'
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.release != '[]' }}
     strategy:
       fail-fast: false
       matrix:

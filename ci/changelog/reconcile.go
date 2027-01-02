@@ -26,7 +26,7 @@ const (
 	// ActionRecover: the tip is released and tagged, but main still lacks the section: only the
 	// sync step runs again.
 	ActionRecover Action = "recover"
-	// ActionBlocked: the tip is a milestone release commit whose parent is not the source of the
+	// ActionBlocked: the tip is a minor release commit whose parent is not the source of the
 	// newest rc, so something was merged after the soak and release.yml would refuse the tag every
 	// hour, after a full macOS run. Only a revert of the release commit by hand clears it.
 	ActionBlocked Action = "blocked"
@@ -40,8 +40,11 @@ type BranchState struct {
 	RCTime                  time.Time // when that tag was made
 	Released                bool      // the vX.Y.0 tag exists
 	ReleaseTag              string    // newest vX.Y.Z tag of the line, or ""
-	ReleasePROpen           bool
-	ReleasePRClosedByHand   bool
+	// Superseded: this branch is not released, but a higher vX.Y.0 line is; it gets no more action
+	// and stays as it is (not deleted).
+	Superseded            bool
+	ReleasePROpen         bool
+	ReleasePRClosedByHand bool
 	// NewCommitsSinceLatestTag: the tip holds commits the newest tag (rc on an open branch,
 	// release on a released one) does not.
 	NewCommitsSinceLatestTag bool
@@ -71,17 +74,11 @@ func decide(s BranchState, now time.Time) Action {
 		}
 		return ActionNone
 	}
+	if s.Superseded && !s.Released {
+		return decideSuperseded(s)
+	}
 	if s.Released {
-		switch {
-		case !s.NewCommitsSinceLatestTag || !s.ReleasableOpen:
-			return ActionNone
-		case s.ReleasePROpen && s.ReleasePRStale:
-			// A fix landed after the patch PR was cut: it would ship the code without its entry.
-			return ActionCloseReleasePR
-		case s.ReleasePROpen || s.ReleasePRClosedByHand:
-			return ActionNone
-		}
-		return ActionOpenPatchPR
+		return decideReleased(s)
 	}
 	if s.LatestRC == "" || s.NewCommitsSinceLatestTag {
 		if s.ReleasePROpen {
@@ -96,6 +93,29 @@ func decide(s BranchState, now time.Time) Action {
 		return ActionOpenReleasePR
 	}
 	return ActionNone
+}
+
+// decideSuperseded: a superseded branch takes no action, except that an open release PR is closed,
+// because its merge would tag a vX.Y.0 below the newer release as the latest one.
+func decideSuperseded(s BranchState) Action {
+	if s.ReleasePROpen {
+		return ActionCloseReleasePR
+	}
+	return ActionNone
+}
+
+// decideReleased is decide for a branch whose vX.Y.0 tag exists: only a patch release remains.
+func decideReleased(s BranchState) Action {
+	switch {
+	case !s.NewCommitsSinceLatestTag || !s.ReleasableOpen:
+		return ActionNone
+	case s.ReleasePROpen && s.ReleasePRStale:
+		// A fix landed after the patch PR was cut: it would ship the code without its entry.
+		return ActionCloseReleasePR
+	case s.ReleasePROpen || s.ReleasePRClosedByHand:
+		return ActionNone
+	}
+	return ActionOpenPatchPR
 }
 
 // loadState reads the BranchState of branch (release/vX.Y) from git. The PR flags are not in git;
@@ -124,6 +144,7 @@ func loadState(root, branch string) (BranchState, error) {
 		return s, err
 	}
 	s.scanTags(tags, x, y)
+	s.markSuperseded(tags, x, y)
 	if err := s.loadRC(root); err != nil {
 		return s, err
 	}
@@ -160,6 +181,21 @@ func (s *BranchState) scanTags(tags []string, x, y int) {
 			}
 		}
 	}
+}
+
+// markSuperseded sets Superseded: this branch is not released and a higher vX.Y.0 tag exists.
+func (s *BranchState) markSuperseded(tags []string, x, y int) {
+	s.Superseded = !s.Released && higherFinalLine(tags, x, y)
+}
+
+// higherFinalLine: a vX.Y.0 tag above line x.y exists.
+func higherFinalLine(tags []string, x, y int) bool {
+	for _, tag := range tags {
+		if v, ok := parseTag(tag); ok && v[2] == 0 && (v[0] > x || (v[0] == x && v[1] > y)) {
+			return true
+		}
+	}
+	return false
 }
 
 // loadRC sets RCCommit and RCTime from LatestRC, when there is one.

@@ -40,7 +40,7 @@ Part of the [product](product.md) area: the version and self-update, the release
   release comes from a merged release PR on a `release/vX.Y` branch,
   `internal/repopins/releasetrain_test.go:TestReleaseHasNoPushOrScheduleTrigger`.
 - The release logic always comes from `main`, also on a release branch,
-  `internal/repopins/releasetrain_test.go:TestTrainChecksOutLogicFromMain`; a milestone release is refused when something
+  `internal/repopins/releasetrain_test.go:TestTrainChecksOutLogicFromMain`; a release is refused when something
   was merged after the soak, `internal/repopins/releasetrain_test.go:TestReleaseRefusesWhenParentIsNotTheRCSource`.
 - A fragment an earlier release shipped is never released again, whatever the merge order; the source is git, not
   `CHANGELOG.md`, `ci/changelog/released_test.go:TestReleasedFragmentIsNotRereleased`.

@@ -173,3 +173,38 @@ func TestRunReconcilePrintsAction(t *testing.T) {
 		t.Errorf("bad branch: code=%d, want usage error 2", code)
 	}
 }
+
+func TestDecideSupersededBranchDoesNothing(t *testing.T) {
+	s := BranchState{Branch: "release/v0.2701", Tip: "t", TipSubject: "x", LatestRC: "v0.2701.0-rc.1", RCTime: t0, NewCommitsSinceLatestTag: true}
+	if got := decide(s, t0); got != ActionTagRC {
+		t.Fatalf("open branch: %q, want tag-rc", got)
+	}
+	s.Superseded = true
+	if got := decide(s, t0); got != ActionNone {
+		t.Errorf("superseded branch: %q, want none", got)
+	}
+	// A release PR still open on it would tag a lower vX.Y.0 as the latest release when merged.
+	s.ReleasePROpen = true
+	if got := decide(s, t0); got != ActionCloseReleasePR {
+		t.Errorf("superseded branch with an open release PR: %q, want close-release-pr", got)
+	}
+}
+
+func TestLoadStateSuperseded(t *testing.T) {
+	const older, newer = "release/v0.2", "release/v0.3"
+	root := reconcileRepo(t)
+	s, err := loadState(root, older)
+	if err != nil || s.Superseded {
+		t.Fatalf("before a newer release: %+v, %v", s, err)
+	}
+	git(t, root, "checkout", "-q", "-b", newer, "main")
+	git(t, root, "tag", "v0.3.0")
+	s, err = loadState(root, older)
+	if err != nil || !s.Superseded {
+		t.Fatalf("older rc with v0.3.0 out: %+v, %v", s, err)
+	}
+	s, err = loadState(root, newer)
+	if err != nil || s.Superseded {
+		t.Fatalf("the released branch itself: %+v, %v", s, err)
+	}
+}

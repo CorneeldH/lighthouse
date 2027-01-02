@@ -1,7 +1,7 @@
 # Releasing
 
-Lighthouse releases itself, but not on every merge. A release follows a finished milestone, after
-its code has run for seven days on the dev channel. Workflows pick the versions, write
+Lighthouse releases itself, but not on every merge. A release follows the weekly cut (an ISO week
+with releasable fragments), after its code has run for seven days on the dev channel. Workflows pick the versions, write
 `CHANGELOG.md`, tag and build the binaries. Every tag is made by a workflow: dev and release
 candidate tags by `dev-build.yml` and `release-train.yml` (through `prerelease.yml`), release tags
 by `release.yml`, test tags by hand through `prerelease.yml` (see
@@ -21,8 +21,11 @@ your higher dev version until a release catches up. Dev releases are never delet
 `manifest.toml` of a repository names the binary version that its workflows download.
 
 The tags sort by semver: `v0.28.0-dev.5 < v0.28.0-rc.1 < v0.28.0 < v0.29.0-dev.1`. `X.Y.Z` of a
-dev tag is the version of the next milestone release: the minor after the highest open
-`release/vX.Y` branch, or after the last release when no branch is open. A release branch is open
+dev tag is the version of the next minor release line: the minor after the highest open
+`release/vX.Y` branch, or after the last release when no branch is open. This rule is unchanged under
+the weekly calver lines below: the base is the minor after the highest line, so before the first
+week release a dev tag is `v0.31.0-dev.N` (below `v0.2701.0`), and with `release/v0.2701` open it
+is `v0.2702.0-dev.N`. A release branch is open
 until its `vX.Y.0` tag exists. `N` is one above the highest existing `N` for that `X.Y.Z` and
 suffix. A test build from `prerelease.yml` is `vX.Y.Z-test.N` and counts apart.
 
@@ -33,40 +36,63 @@ Versions are `vMAJOR.MINOR.PATCH`. "User-visible" means the `lighthouse` binary 
 
 | Release | Version |
 | --- | --- |
-| A finished release milestone | minor (also for a breaking change under 0.x) |
-| A critical fix on a released line | the next patch of that line |
+| The weekly release of an ISO week | minor of the line `0.JJWW`: `v0.JJWW.0` (also for a breaking change under 0.x) |
+| A critical fix on a released line | the next patch of that line: `v0.JJWW.1`, `v0.JJWW.2`, … |
 | A breaking change from 1.0 on | major, chosen by hand when the branch is cut |
 
 Only the dispatch of the split picks a major. A major bump to v2 or higher also needs the module
 path in `go.mod` to end in `/v2` (Go semantic import versioning). Without it Go ignores the tag
 when it stamps the build, and the binary reports `dev` instead of the version.
 
+### The number
+
+A week release is `v0.JJWW.PATCH`. `JJWW` is the ISO year mod 100 times 100, plus the ISO week, with
+no leading zero: week 1 of 2027 is `v0.2701.0`, not `v0.0101.0`. The ISO week decides the year: 2026-12-28
+to 2027-01-03 is week 53 of 2026 (`v0.2653.0`), and 2027-01-04 is week 1 of 2027. The versions
+stay semver-ordered: `v0.2701.0` is above `v0.28.0` and above every existing dev tag (`v0.31.0-dev.N`; later dev tags follow the base in [Channels](#channels)), which
+`v2027.x` or `v0.0101.0` would not be. `split` refuses a week version that is not higher than the
+highest existing `vX.Y.Z` tag or release branch. So a major release (`v1.0.0`) ends the v0 calver
+train: minor week splits are refused after it, so `split` then exits 1 on every hourly run (that job is red, `plan` still runs) until the train is moved on by hand.
+
+### Breaking changes
+
+A breaking change is not a version bump under 0.x; it shows in the changelog. A `changed` or
+`removed` fragment for it starts with `Breaking:` and the changelog section shows it that way. This
+is a convention of the docs: no check enforces it.
+
 ## The flow
 
 ```text
-main ──merge──merge──merge──(milestone closed)──merge──merge──…
-        │      │      │            │
-   dev.1  dev.2  dev.3           └─ release/v0.28 ── rc.1 ──(7 days)── release PR ──merge──
-   v0.28.0 │ fix: PR on main, cherry-pick PR to release/v0.28 ── rc.2 (clock restarts)
+main ──merge──merge──merge──(first run of the ISO week)──merge──merge──…
+        │      │      │                  │
+     dev.1  dev.2  dev.3                 └─ release/v0.2701 ── rc.1 ──(7 days)── release PR ──merge── v0.2701.0
+                                                                │
+                                       fix: PR on main, cherry-pick PR to release/v0.2701 ── rc.2 (clock restarts)
 ```
 
 1. **Dev build.** A push to `main` that adds at least one fragment of type `added`, `changed`,
    `fixed` or `removed` makes `vX.Y.Z-dev.N` (`dev-build.yml`, which calls `prerelease.yml`). A
    merge with only `internal` fragments makes none. All dev builds share one concurrency group, so
    two merges close together never get the same tag.
-2. **Cutting the branch.** Closing a milestone whose description has a line `Release: ja` starts
-   the `release-train` workflow, which cuts `release/vX.Y` off `main` and tags `vX.Y.0-rc.1`.
-   Closing any other milestone does nothing. With no releasable fragment that is not in a release
-   branch yet, nothing is cut and the run says so. While the previous rc has no release yet,
-   `main` is merged into that branch and the next rc follows (`rc.N+1`). The `release-train`
-   dispatch with `action: split` does the same without a milestone, with a choice of `minor` or
-   `major`.
+2. **Cutting the branch.** The `release-train` workflow runs `split` every hour (`17 * * * *`).
+   In the first run of an ISO week that has releasable fragments it cuts `release/v0.JJWW` off
+   `main` and tags `v0.JJWW.0-rc.1`. That is the first run with fragments, not only Monday. A week
+   without releasable fragments gets no branch and the run says why; a second run in the same
+   week cuts nothing (`already cut this week`). What is `fresh` is counted against the union of
+   all open release branches that no newer release has superseded. Each week gets its own branch;
+   an older branch whose week is not released before a newer one is, is superseded: it gets no
+   more rc or release, and an open release PR on it is closed. There is no milestone condition:
+   closing a milestone starts nothing. The `release-train` dispatch with `action: split` stays for a hand
+   cut, with a choice of `minor` or `major` (`minor` at most once per week). A failing `split` (a bad fragment, say) makes that
+   hourly run red, but `plan` still runs.
 3. **Soak.** The maintainer's repositories run the dev channel. It picks the highest version, so
-   after the first merge following the cut that is `vX.Y+1.0-dev.N`, not the rc itself: `main`
+   after the first merge following the cut that is `vX.Y+1.0-dev.N` (the base of the dev tags, see
+   [Channels](#channels)), not the rc itself: `main`
    holds the rc, so whoever soaks `main` soaks the rc too. A bug is fixed by a PR on `main` (with a
    `fixed` fragment) and then a cherry-pick PR to `release/vX.Y`. The merge of that PR makes the
    next rc and the seven days start again.
-4. **Release PR.** Every hour the train looks at each release branch. When its newest rc is seven
+4. **Release PR.** Every hour the train looks at each release branch; each branch has its own
+   soak, so the branch of a new week runs next to the one still in its soak. When its newest rc is seven
    days old and no release PR is open, it opens one on `release/vX.Y`: `chore(release): vX.Y.0`,
    with the new `CHANGELOG.md` section and the removal of the released fragments. A new rc closes
    an open release PR. If you close it yourself without merging, no new one opens until there is a
@@ -80,7 +106,9 @@ main ──merge──merge──merge──(milestone closed)──merge──m
    such check.
 6. **Sync to `main`.** A step of its own after the tag, with its own retry. It puts the section of
    the tag into `CHANGELOG.md` on `main` and removes there the fragments the release commit removed.
-   Fragments for the next milestone stay. If `main` is already up to date it changes nothing.
+   Fragments for the next release stay. If `main` is already up to date it changes nothing.
+   An older release branch that is not released yet becomes superseded once a newer line is
+   released: the train takes no more action on it. Nothing is deleted.
 
 The logic always runs from the workflows and the `ci/changelog` code of `main`, also for what
 happens on a release branch. A push to `release/*` triggers nothing; the frozen copy of the
@@ -88,17 +116,17 @@ workflows on a release branch is never used.
 
 ## A critical fix
 
-A fix that cannot wait for the next milestone ships alone:
+A fix that cannot wait for the next weekly release ships alone:
 
-1. The fix lands on `main` by a PR with a `fixed` fragment, so the next milestone release does not
+1. The fix lands on `main` by a PR with a `fixed` fragment, so the next weekly release does not
    lose it.
 2. A cherry-pick PR takes the commit, fragment included, to the release branch of the last release
-   (`release/vX.Y`).
-3. After that merge the train opens a patch release PR at once, `chore(release): vX.Y.Z+1`, with no
+   (`release/v0.JJWW`).
+3. After that merge the train opens a patch release PR at once, `chore(release): vX.Y.Z+1` (`v0.JJWW.1`, then `.2`, …), with no
    seven days of waiting. Merge it, and the release follows as in step 5.
 4. The sync then removes the fragment on `main` and puts the patch section into `CHANGELOG.md`, so
-   the next milestone release does not name the fix again.
-5. If another rc is in its soak for the next minor, the fix goes there by the same road: a
+   the next weekly release does not name the fix again.
+5. If another rc is in its soak for the next line, the fix goes there by the same road: a
    cherry-pick PR to that branch.
 
 ## A security fix
@@ -106,7 +134,7 @@ A fix that cannot wait for the next milestone ships alone:
 A vulnerability ships as an urgent fix when it is in the binary (reachable according to
 `govulncheck`) or in files that `lighthouse init` installs, and it is high or critical, is being
 exploited, leaks secrets or runs code. Every other vulnerability is a plain `fixed` fix and ships
-with the next milestone release, after seven days on the dev channel. A `security` fragment type
+with the next weekly release, after seven days on the dev channel. A `security` fragment type
 follows with #1307; until then the fragment is `fixed`. Only the latest release gets fixes.
 
 1. **Report comes in.** Through *Security → Report a vulnerability* on GitHub, or by e-mail as
@@ -125,27 +153,27 @@ follows with #1307; until then the fragment is `fixed`. Only the latest release 
    [Changelog fragments](#changelog-fragments)). Check first with
    `gh api repos/{owner}/{repo}/rulesets` that the rules of `main` allow that merge.
    Word the fragment and the PR without disclosing the vulnerability until the advisory is
-   published. A fix that is not urgent skips steps 6 and 7: it goes out with the next milestone
+   published. A fix that is not urgent skips steps 6 and 7: it goes out with the next weekly
    release, the advisory stays a draft until then, and you continue at step 8 after that release.
-6. **Urgent: patch.** Open a cherry-pick PR to `release/vX.Y` of the latest release, as in
+6. **Urgent: patch.** Open a cherry-pick PR to `release/v0.JJWW` of the latest release, as in
    [A critical fix](#a-critical-fix), step 2, with the fragment. After that merge the train
    opens the patch release PR with no seven days of waiting, on its hourly run. The dispatch
    brings it forward:
-   `gh workflow run release-train.yml -f action=reconcile -f branch=release/vX.Y`. It opens the
+   `gh workflow run release-train.yml -f action=reconcile -f branch=release/v0.JJWW`. It opens the
    PR only when the branch has a commit the last release tag lacks and a fragment of a releasable
    type that no release shipped yet.
-7. **Urgent: release.** Merge the patch release PR `chore(release): vX.Y.Z+1` on
-   `release/vX.Y`. The train then tags and builds on its next run; to start it at once, dispatch
-   `gh workflow run release-train.yml -f action=release -f branch=release/vX.Y`.
+7. **Urgent: release.** Merge the patch release PR `chore(release): v0.JJWW.PATCH` on
+   `release/v0.JJWW`. The train then tags and builds on its next run; to start it at once, dispatch
+   `gh workflow run release-train.yml -f action=release -f branch=release/v0.JJWW`.
 8. **Publish the advisory.** After the release, use the button *Publish advisory*, or
    `gh api -X PATCH repos/{owner}/{repo}/security-advisories/<GHSA-id> -f state=published`. Name
    the patched version.
 
-Without a `release/vX.Y` branch for the latest release, step 6 cannot run: the fix travels
+Without a `release/v0.JJWW` branch for the latest release, step 6 cannot run: the fix travels
 through `main` with the next release, and the advisory stays a draft until that release is
 published. The maintainer may then cut a branch from the latest tag by hand; the hourly run and
-the dispatch find any `release/vX.Y` branch on origin. `split` is not for this: it cuts a new
-minor. Never create a `vX.Y.Z` tag by hand.
+the dispatch find any `release/v0.JJWW` branch on origin. `split` is not for this: it cuts a new
+line. Never create a `v0.JJWW.PATCH` tag by hand.
 
 ## The macOS gate
 
@@ -276,7 +304,7 @@ to `main` that touches `docs/site/` deploys the site again with the guide of the
 
 At the moment these workflows become active, the open fragments on `main` stay where they are. The
 first dev tag is `vX.Y.Z-dev.1` with `X.Y.Z` the minor after the last release, and those fragments
-go with the first release milestone.
+go with the first weekly release.
 
 ## Testing the build
 
