@@ -105,6 +105,8 @@ Generated from the cobra tree by `TestCLIInventory`; do not edit by hand. Each c
 | `gate node` | no | it passes the output of the npm scripts it runs through unchanged | yes | yes | passthrough |
 | `gather` | no | default | yes | yes | none |
 | `handle-return` | no | it posts one comment and prints its URL | yes | yes | none |
+| `harness` | no | group | group | group | group |
+| `harness matrix` | no | flag | yes | yes | none |
 | `headings` | no | it prints one heading line for a skill to write as is | yes | yes | none |
 | `history` | no | default | yes | yes | none |
 | `hook` | no | the output follows the hook contract of the harness, not a report | yes | hook contract: exit 2 blocks, see CLAUDE.md | payload |

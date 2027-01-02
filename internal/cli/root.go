@@ -147,6 +147,7 @@ func NewRoot(in io.Reader, out, errOut io.Writer) *cobra.Command {
 	root.AddCommand(newTrajectoryCommand(defaultTrajectoryEnv()))
 	root.AddCommand(newCheckInstructionsCommand())
 	root.AddCommand(newDirectionCommand())
+	root.AddCommand(newHarnessCommand())
 	root.AddCommand(newArchitectureCommand())
 	root.AddCommand(newMapCommand())
 	root.AddCommand(newCheckHooksCommand())
