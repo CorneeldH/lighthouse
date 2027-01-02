@@ -2946,7 +2946,7 @@ cron = "0 6 * * *"
 ```toml
 [ci]
 test_duration_warn_minutes = 4          # standaard 4; "inf" zet de bewaking uit
-test_job_names = ["go", "node"]         # standaard leeg: elke job met "test" in de naam
+test_job_names = ["go", "node"]         # standaard leeg: elke job die tests draait
 ```
 
 **Zonder agent.** Zoals `measure-recovery` draait de job in het proces van de controller
@@ -2958,14 +2958,22 @@ nooit een check rood; het enige resultaat is een issue.
 geen skip.
 
 **De meting.** De job leest de job-duren van de laatste 5 geslaagde workflow-runs op de standaardbranch.
-Met `ci.test_job_names` tellen alleen die exacte namen; zonder telt elke job met `test` in de naam, in
-elke hoofdletter. Een job met minder dan 3 runs krijgt geen issue (te weinig meetpunten). De mediaan
-(bij een even aantal het gemiddelde van de twee middelste) moet strikt boven
-`ci.test_duration_warn_minutes` liggen; gelijk aan de grens is geen overschrijding. Heeft de
-standaardbranch geen enkele passende job, dan valt de job terug op de `pull_request`-runs van
-gemergede PR's; de tekst van het issue zegt dat. Die terugval geldt alleen als de standaardbranch geen
-enkele gekozen job heeft, niet bij een job met te weinig runs. Een run van een fork-PR waarvan de
-headbranch `main` heet kan meetellen. Per aanroep leest de job hoogstens 50 runs (en 5 pagina's).
+Een job met minder dan 3 runs krijgt geen issue (te weinig meetpunten). De mediaan (bij een even aantal
+het gemiddelde van de twee middelste) moet strikt boven `ci.test_duration_warn_minutes` liggen; gelijk
+aan de grens is geen overschrijding. Heeft een job minder dan 3 runs op de standaardbranch, dan meet de
+job hem op de `pull_request`-runs van gemergede PR's; de tekst van het issue zegt dat. Die terugval geldt
+per job: een andere testjob die wel op de standaardbranch draait, verandert er niets aan. Een run van een fork-PR waarvan de
+headbranch `main` heet kan meetellen. Per aanroep bekijkt de job
+hoogstens 5 pagina's met runs en leest hij de jobs van hoogstens 100 runs, en per workflow hoogstens 10: een workflow
+die de hele dag draait, verdringt de andere dan niet.
+
+**Welke jobs.** Een job telt als hij tests draait, hoe hij ook heet. De job leest daarvoor de workflows in
+`.github/workflows/` van de checkout: een job met een testcommando in een `run`-stap telt (`go test`,
+`pytest`, `npm run e2e`, `vitest`, `cargo test`, `make test` en soortgelijke; de lijst staat in
+`internal/scheduled/citestduration/testjobs.go`). Een regel commentaar en het installeren van een testtool
+tellen niet. Een job met `test` in de naam telt altijd, ook als hij een eigen script of een externe action
+aanroept. Met `ci.test_job_names` tellen alleen die exacte namen. Een workflow die niet te lezen is, is een
+fout in de uitkomst; de andere workflows tellen gewoon.
 
 **Het issue per job.** Voor elke job boven de grens zonder open issue maakt de job er één met het label
 `ci-test-duration` (de job maakt het label zelf aan als het ontbreekt) en schrijft op regel 1 van de body

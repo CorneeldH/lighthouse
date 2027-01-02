@@ -122,14 +122,23 @@ func (*Job) Run(ctx context.Context, _ *sql.DB, env scheduled.Env) error {
 	if err != nil || s.Off {
 		return err
 	}
-	jobs, fromPRs, err := collect(ctx, env.Forge, env.Repo.DefaultBranch, s.Names)
+	selected, err := newSelector(env.Repo.Dir, s.Names)
+	var errs []error
 	if err != nil {
-		return fmt.Errorf("ci-test-duration: job runs: %w", err)
+		errs = append(errs, fmt.Errorf("ci-test-duration: %w", err))
 	}
-	over := overruns(jobs, s.Threshold)
+	over, err := measure(ctx, env.Forge, env.Repo.DefaultBranch, selected, s.Threshold)
+	if err != nil {
+		return errors.Join(append(errs, fmt.Errorf("ci-test-duration: job runs: %w", err))...)
+	}
 	if len(over) == 0 {
-		return nil
+		return errors.Join(errs...)
 	}
+	return errors.Join(append(errs, reportAll(ctx, env, over, s.Threshold))...)
+}
+
+// reportAll writes the issue of every overrun; an error in one does not stop the others.
+func reportAll(ctx context.Context, env scheduled.Env, over []overrun, threshold time.Duration) error {
 	open, err := scheduled.FindDecisionIssue(ctx, env.Forge, Name, Label, "open")
 	if err != nil {
 		return err
@@ -139,19 +148,19 @@ func (*Job) Run(ctx context.Context, _ *sql.DB, env scheduled.Env) error {
 	}
 	var errs []error
 	for _, o := range over {
-		errs = append(errs, report(ctx, env, open, o, s.Threshold, fromPRs)...)
+		errs = append(errs, report(ctx, env, open, o, threshold)...)
 	}
 	return errors.Join(errs...)
 }
 
 // report writes the issue of one overrun: an update of the open issue of the job, or a new one.
-func report(ctx context.Context, env scheduled.Env, open []forge.Issue, o overrun, threshold time.Duration, fromPRs bool) []error {
+func report(ctx context.Context, env scheduled.Env, open []forge.Issue, o overrun, threshold time.Duration) []error {
 	var errs []error
 	slow, err := slowest(ctx, env.Forge, o.Newest.Job)
 	if err != nil {
 		errs = append(errs, fmt.Errorf("%s: job log: %w", o.Name, err))
 	}
-	title, text := issueText(env.Repo.Language, o, threshold, fromPRs, slow)
+	title, text := issueText(env.Repo.Language, o, threshold, slow)
 	body := Marker{Kind: Name, Version: markerVersion, Job: o.Name}.String() + "\n\n" + text
 	idx := slices.IndexFunc(open, func(is forge.Issue) bool {
 		m, ok := ParseMarker(is.Body)

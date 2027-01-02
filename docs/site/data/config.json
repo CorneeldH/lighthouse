@@ -1020,7 +1020,7 @@
               "level": "advanced",
               "required": "no",
               "default": [],
-              "about": "The names of the CI jobs whose duration the check watches; empty watches every job whose name contains `test`, in any case.",
+              "about": "The names of the CI jobs whose duration the check watches; empty watches every job that runs tests, whatever its name.",
               "example": [
                 "go"
               ],

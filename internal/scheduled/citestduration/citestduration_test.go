@@ -18,7 +18,8 @@ import (
 
 // Classification: io (the forge, faked in memory). These tests fail if the job opens an issue at
 // or below the threshold or for fewer than three runs, opens a second issue for one job, fails on
-// a missing job log, ignores the fallback to pull request runs, or touches the checks.
+// a missing job log, misses a job that runs tests under another name, ignores the fallback to pull
+// request runs for one job, or touches the checks.
 
 const bot = "lh-bot"
 
@@ -294,14 +295,128 @@ func TestFallbackToPullRequestRunsSaysSo(t *testing.T) {
 	}
 }
 
-func TestNoFallbackWhenDefaultBranchHasTheJob(t *testing.T) {
+// workflow writes a workflow file into the checkout of e.
+func workflow(t *testing.T, e scheduled.Env, file, text string) {
+	t.Helper()
+	dir := filepath.Join(e.Repo.Dir, ".github", "workflows")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, file), []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// reported lists the jobs the created issues are about, sorted.
+func reported(t *testing.T, f *fakeForge) []string {
+	t.Helper()
+	var out []string
+	for _, in := range f.created {
+		m, ok := citestduration.ParseMarker(in.Body)
+		if !ok {
+			t.Fatalf("issue without a marker:\n%s", in.Body)
+		}
+		out = append(out, m.Job)
+	}
+	slices.Sort(out)
+	return out
+}
+
+func TestDefaultBranchRunsWinOverPullRequestRuns(t *testing.T) {
 	f := newFake()
 	f.addRuns("", "test", 3, 1*time.Minute)
+	f.addRuns("pull_request", "test", 5, 30*time.Minute)
 	if err := job(t).Run(context.Background(), nil, env(t, f, "en", fourMinutes)); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(f.calls, []string{""}) {
-		t.Errorf("JobRuns events = %q, want only the default branch", f.calls)
+	if len(f.created) != 0 {
+		t.Errorf("created %+v, want none: the default branch is fast", f.created)
+	}
+}
+
+func TestFallbackIsPerJob(t *testing.T) {
+	f := newFake()
+	f.addRuns("", "e2e-test", 5, 6*time.Minute)
+	f.addRuns("", "rare-test", 1, 1*time.Minute)
+	f.addRuns("pull_request", "unit-test", 5, 7*time.Minute)
+	f.addRuns("pull_request", "rare-test", 3, 8*time.Minute)
+	if err := job(t).Run(context.Background(), nil, env(t, f, "en", fourMinutes)); err != nil {
+		t.Fatal(err)
+	}
+	if got := reported(t, f); !slices.Equal(got, []string{"e2e-test", "rare-test", "unit-test"}) {
+		t.Fatalf("reported %q, want e2e-test, rare-test and unit-test", got)
+	}
+	for _, in := range f.created {
+		m, _ := citestduration.ParseMarker(in.Body)
+		if got, want := strings.Contains(in.Body, "merged pull requests"), m.Job != "e2e-test"; got != want {
+			t.Errorf("%s: names the pull request runs = %v, want %v", m.Job, got, want)
+		}
+	}
+}
+
+func TestJobThatRunsTestsCountsWhateverItsName(t *testing.T) {
+	f := newFake()
+	for _, name := range []string{"canary", "Pack (ubuntu, 3.12)", "shard 2 of 4", "call / browser", "build", "docs", "deps"} {
+		f.addRuns("", name, 3, 6*time.Minute)
+	}
+	e := env(t, f, "en", fourMinutes)
+	workflow(t, e, "ci.yml", `on: push
+jobs:
+  canary:
+    steps:
+      - uses: actions/checkout@v4
+      - name: hidden by a step name
+        run: |
+          set -e
+          go test -tags canary ./internal/install
+  pack:
+    name: Pack
+    strategy: {matrix: {os: [ubuntu], py: ["3.12"]}}
+    steps:
+      - run: uv sync && uv run pytest -n auto
+  sharded:
+    name: shard ${{ matrix.n }} of 4
+    steps:
+      - run: npx vitest --shard
+  build:
+    steps:
+      - run: |
+          # go test runs in another job
+          go build ./...
+  deps:
+    steps:
+      - run: pip install pytest
+`)
+	workflow(t, e, "called.yaml", `on: workflow_call
+jobs:
+  browser:
+    steps:
+      - run: npm --prefix web run e2e
+  docs:
+    steps:
+      - run: make html
+`)
+	if err := job(t).Run(context.Background(), nil, e); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"Pack (ubuntu, 3.12)", "call / browser", "canary", "shard 2 of 4"}
+	if got := reported(t, f); !slices.Equal(got, want) {
+		t.Errorf("reported %q, want %q", got, want)
+	}
+}
+
+func TestBrokenWorkflowIsReportedAndTheRestCounts(t *testing.T) {
+	f := newFake()
+	f.addRuns("", "canary", 3, 6*time.Minute)
+	e := env(t, f, "en", fourMinutes)
+	workflow(t, e, "broken.yml", "jobs: [\n")
+	workflow(t, e, "ci.yml", "jobs:\n  canary:\n    steps:\n      - run: go test ./...\n")
+	err := job(t).Run(context.Background(), nil, e)
+	if err == nil || !strings.Contains(err.Error(), "broken.yml") {
+		t.Errorf("Run = %v, want an error that names broken.yml", err)
+	}
+	if got := reported(t, f); !slices.Equal(got, []string{"canary"}) {
+		t.Errorf("reported %q, want canary", got)
 	}
 }
 
