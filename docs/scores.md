@@ -186,3 +186,46 @@ Het cijfer en de tellingen zijn een heuristiek van agentsview, geen grondwaarhei
 Bekende grens: met `--since-last` is het venster `CheckedAt` min een uur. Een sessie waarvan de signalen pas meer dan ongeveer een uur na haar laatste activiteit klaar zijn, kan daardoor nooit gescoord worden. Dat is aanvaard.
 
 De fixture van de client (`internal/agentsview/testdata/sessions_signals.json`) volgt het schema maar is synthetisch; een echte agentsview-instantie is niet getoetst (niet te meten op deze host). Levert de API de velden ooit niet meer, dan is de terugval de MCP-tool `get_quality_signals` (1a), nooit het uitlezen van de SQLite van agentsview.
+
+## De score `recovered.label` (#829)
+
+De heuristiek *Recovered* ([telemetry-ui.md](telemetry-ui.md)) telt herstel na een merge uit commits, bug-issues en heropeningen. `recovered.label` is het oordeel van een beoordelaar over dezelfde vraag, om die heuristiek te toetsen. `0053_recovery_validation.sql` registreert de naam (categorisch, dimensie `none`, onderwerpsoort `pr`) en maakt de tabellen voor de steekproef.
+
+**Definitie.** Een herstel is een wijziging na de merge die nodig was omdat de gemergede PR iets fout deed of kapotmaakte. Gewoon vervolgwerk in hetzelfde bestand telt niet. De beoordelaar kijkt naar hetzelfde venster als de heuristiek, `(merged_at, merged_at + 7 dagen]`, zodat de overeenstemming niet de vensterlengte meet.
+
+**Labels.** `none`, `fix`, `revert` of `reopen`. Geldt er meer dan een, dan gaat `revert` voor `reopen` en `reopen` voor `fix`. In de vergelijking is elk label behalve `none` een herstel.
+
+**Beoordelaar.** Alleen `HUMAN` telt; een taalmodel als beoordelaar zou `LLM` zijn (niet gebouwd). Een label hoort bij een repo en een PR, niet bij een steekproefnaam: een tweede steekproef met een andere naam hergebruikt de labels. Per PR telt het nieuwste label.
+
+### Steekproef
+
+- De populatie is per repo elke PR met een herstelmeting waarvan het venster dicht is (`recovered` of `none`).
+- De steekproef is per repo 30 PR's: 15 die de heuristiek `recovered` noemt en 15 die ze `none` noemt. Voor #829 zijn de repo's lighthouse en paia. Heeft een groep er minder, dan gaan ze allemaal mee.
+- De trekking is herhaalbaar: per groep in oplopende volgorde van een SHA-256-hash van seed, repo en PR-nummer.
+- Per PR worden de route en de uitkomst van de heuristiek vastgelegd zoals ze bij de trekking waren.
+- Een opgeslagen steekproef houdt haar seed, populatietellingen, peildatum en PR's. Een grotere `--per-class` vult alleen aan, met PR's die uiterlijk op de peildatum gemerged zijn (de nieuwste merge bij de eerste trekking).
+- Steekproef en labels staan alleen in de lokale database; de hub krijgt ze niet.
+
+### Berekening
+
+- **Weging.** Een half-om-halfsteekproef is niet de populatie. Elke gelabelde PR telt daarom voor de populatie van zijn groep gedeeld door het aantal gelabelde PR's van die groep. Cohens kappa wordt over die gewogen 2x2-tabel berekend.
+- **Onzekerheid.** Een 95%-percentielbootstrap: 2000 trekkingen met teruglegging binnen elke groep, met de seed van de steekproef. Trekkingen zonder gedefinieerde kappa vallen weg.
+- **Oordeel**, tegen de drempel 0,6: ondergrens minstens 0,6 is `sufficient`; bovengrens onder 0,6 is `low`; anders `undecided`, met een schatting van het aantal extra labels. Ligt kappa precies op de drempel, dan volgt er geen aantal. Geven heuristiek en beoordelaar alle PR's hetzelfde ene oordeel, dan is kappa niet te berekenen en is het oordeel `undefined`.
+
+Zolang niet elke PR van de steekproef een label heeft, is het oordeel `not_validated`. `report` toont dan alleen de voortgang, zodat de beoordelaar de uitkomst van de heuristiek niet leert kennen. Het tabblad toont *niet gevalideerd*, ook bij een volledig gelabelde steekproef met een ongedefinieerde kappa.
+
+### Opdrachten
+
+Meet eerst het herstel (`lighthouse measure-recovery --repo-dir <pad> --days 90`), daarna:
+
+1. `lighthouse telemetry recovery sample --repo-dir <pad>` trekt de steekproef en drukt alleen aantallen af (`--per-class`, standaard 15; `--seed`, standaard 829).
+2. `lighthouse telemetry recovery label --repo-dir <pad>` vraagt per PR een label. Het werkt alleen in een terminal. Het toont wat er in het venster gebeurde, niet wat de heuristiek vond. Elk antwoord wordt direct bewaard; een volgende run gaat verder waar deze stopte.
+3. `lighthouse telemetry recovery report` drukt per repo tellingen, kappa met interval, oordeel, soorten en routes af, zonder PR-nummers of titels (`--json` voor JSON).
+
+Alle drie kennen `--sample` (standaard `829`) en `--db`.
+
+### Grenzen
+
+- Een PR zonder branch `issue-<nr>-…` heeft geen herstelmeting en komt niet in de steekproef.
+- Een dichte herstelmeting wordt nooit opnieuw gemeten. Wie de heuristiek aanpast, verandert daarmee de oude uitkomsten niet.
+- Bij volledige overeenstemming valt het bootstrapinterval samen tot [1, 1]. Een kleine steekproef toont dan geen onzekerheid, terwijl die er wel is.
