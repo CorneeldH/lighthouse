@@ -195,7 +195,7 @@ jobs:
   # without !cancelled() the implicit success() would skip this job too.
   tag-rc:
     needs: plan
-    if: !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.rc != '[]'
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.rc != '[]' }}
     strategy:
       fail-fast: false
       matrix:
@@ -212,7 +212,7 @@ jobs:
   # lighthouse.toml: a PR opened with GITHUB_TOKEN starts no CI run, and the PR could never merge.
   pr:
     needs: plan
-    if: !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.prs != '[]'
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.prs != '[]' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -297,7 +297,7 @@ jobs:
   # build and the sync (release.yml), or only the sync when the tag stands but main lacks it.
   release:
     needs: plan
-    if: !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.release != '[]'
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.release != '[]' }}
     strategy:
       fail-fast: false
       matrix:
