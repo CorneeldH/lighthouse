@@ -1,7 +1,7 @@
 // Screenshot of the running UI for the README and the DoD.
 // Usage: node e2e/screenshot.mjs [url] [out] [tab] [--theme light|dark] [--width <px>]
 // Convention for out: ../docs/images/ui-<tab>-<theme>.png
-// tab is inbox (the default), priorities, telemetry or steer; --theme forces data-theme (default: the system's); --width sets the viewport width (default 1280, height 800); telemetry opens #telemetry, waits for its regions and
+// tab is inbox (the default), priorities, suggestions, telemetry or steer; suggestions mocks /api/priorities and the backlog suggestions with test data (no forge needed), opens the Milestones view with the backlog unfolded and keeps the backlog row; --theme forces data-theme (default: the system's); --width sets the viewport width (default 1280, height 800); telemetry opens #telemetry, waits for its regions and
 // keeps only the Components and Timeline regions in the picture.
 import { mkdirSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
@@ -36,17 +36,51 @@ const out = resolve(webDir, args[1] ?? '../docs/images/ui-inbox-light.png')
 const tab = args[2] ?? 'inbox'
 const REGIONS = {
   priorities: ['Priorities'],
+  suggestions: ['Suggestions · a/x', 'Suggestions · b/y'],
   inbox: ['Usage', 'Needs action', 'Needs session'],
   telemetry: ['Components', 'Timeline', 'Trajectories', 'Coverage'],
   steer: ['Steer'],
 }
 if (!Object.hasOwn(REGIONS, tab)) {
-  console.error(`unknown tab ${tab}: want inbox, priorities, telemetry or steer`)
+  console.error(`unknown tab ${tab}: want inbox, priorities, suggestions, telemetry or steer`)
   process.exit(2)
 }
 // The regions a telemetry screenshot keeps; the long trajectory list and coverage stay out.
 const CROP = { telemetry: ['Components', 'Timeline'], steer: ['Steer'] }
-const target = tab === 'inbox' ? url : `${url.replace(/#.*$/, '')}#${tab}`
+const target = tab === 'inbox' ? url : `${url.replace(/#.*$/, '')}#${tab === 'suggestions' ? 'priorities' : tab}`
+
+// Test data of the suggestions screenshot: two repos with a backlog, one with a judgment and one
+// still running without one, so the picture shows both states of the panel.
+const SUGGEST_DATA = {
+  priorities: {
+    repos: [
+      {
+        slug: 'a/x',
+        issues: [1, 2, 3, 4, 5, 6, 7, 8].map((number) => ({
+          number, title: `Issue ${number}`, url: `https://forge/a/x/${number}`, status: 'To do', labels: [], open_question: false, open_pr: false, blocked_by: null,
+          ...(number === 1 ? { milestone: { number: 1, state: 'open', title: 'Alpha', url: 'https://forge/m1' } } : {}),
+        })),
+        milestones: [{ number: 1, title: 'Alpha', description: '', done: 0, open: 1, url: 'https://forge/m1', closed: [] }],
+      },
+      { slug: 'b/y', issues: [11, 12].map((number) => ({ number, title: `Issue ${number}`, url: `https://forge/b/y/${number}`, status: 'To do', labels: [], open_question: false, open_pr: false, blocked_by: null })), milestones: [] },
+    ],
+    runs: [],
+    waiting: [],
+    sources: [{ slug: 'a/x', state: 'ready', refreshing: false }, { slug: 'b/y', state: 'ready', refreshing: false }],
+  },
+  report: {
+    'a/x': {
+      repo: 'a/x', generated_at: '2027-01-02T12:30:00Z', running: false, last_error: 'the model answered with invalid JSON',
+      suggestions: {
+        groups: [{ title: 'Export work', issues: [3, 4], reason: 'Both touch the CSV writer and want one review.' }],
+        fits: [{ issue: 5, milestone: 1, reason: 'Belongs with the import rework of Alpha.', basis: 'same area label' }],
+        new_milestones: [{ title: 'Input hardening', issues: [6, 7], reason: 'All about validation of user input.' }],
+        obsolete: [{ issue: 8, reason: 'The endpoint it asks for was removed.' }],
+      },
+    },
+    'b/y': { repo: 'b/y', generated_at: '', running: true, last_error: '', suggestions: { groups: null, fits: null, new_milestones: null, obsolete: null } },
+  },
+}
 
 const browser = await chromium.launch()
 try {
@@ -56,6 +90,16 @@ try {
       try { localStorage.setItem('lighthouse.theme', value) } catch {}
       document.documentElement.dataset.theme = value
     }, theme)
+  }
+  if (tab === 'suggestions') {
+    await page.addInitScript(() => {
+      try { localStorage.setItem('lighthouse.priorities', JSON.stringify({ view: 'milestones', backlogOpen: true })) } catch {}
+    })
+    await page.route('**/api/priorities*', (route) => route.fulfill({ json: SUGGEST_DATA.priorities }))
+    await page.route('**/api/backlog/suggestions*', (route) => {
+      const repo = new URL(route.request().url()).searchParams.get('repo')
+      return route.fulfill({ json: SUGGEST_DATA.report[repo] })
+    })
   }
   await page.goto(target, { timeout: 30_000 })
   for (const name of REGIONS[tab]) {
@@ -70,7 +114,9 @@ try {
     if ((await show.count()) > 0) await show.click({ timeout: 30_000 })
   }
   mkdirSync(dirname(out), { recursive: true })
-  if (CROP[tab]) {
+  if (tab === 'suggestions') {
+    await page.getByTestId('backlog').screenshot({ path: out })
+  } else if (CROP[tab]) {
     // A click above may have scrolled; the region boxes are viewport-relative.
     await page.evaluate(() => window.scrollTo(0, 0))
     const boxes = []
