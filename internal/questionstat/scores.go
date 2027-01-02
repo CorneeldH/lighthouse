@@ -99,6 +99,9 @@ func AnsweredScores(commentID int64, body, answer string) (Kind, []ItemScore) {
 	if !ok || kind == "" {
 		return "", nil
 	}
+	if protocol.IsAgentComment(answer) {
+		return "", nil // the score question.answer is the human's choice
+	}
 	var out []ItemScore
 	for _, it := range answeredItems(commentID, fields.Questions, answer) {
 		if s, ok := ScoreOf(it); ok {

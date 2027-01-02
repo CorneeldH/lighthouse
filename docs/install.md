@@ -151,6 +151,38 @@ With a clone, copy the unit instead of the `curl` line:
 
 `enable-linger` keeps the service running when you are not logged in.
 
+### Let serve write the settings round
+
+The unit has `ProtectHome=read-only`. The settings tab (`Steer`) writes outside the state
+directory, so `serve` must be able to write these paths:
+
+- `~/.config/lighthouse`, where the UI edits `host.toml`. The unit opens it already.
+- per repository, the `.git` of the main checkout (`git fetch`, `git worktree add`) and its
+  `worktree.root` (default `.claude/worktrees`: the lock `settings-serve.lock` and the worktree
+  `settings-serve`). `.git/hooks` of those repositories becomes writable for `serve` too.
+
+The unit cannot list your checkouts, so add them in a drop-in, one `ReadWritePaths=` entry per
+repository. The same drop-in adds a repository later:
+
+```bash
+systemctl --user edit lighthouse.service
+```
+
+```ini
+[Service]
+ReadWritePaths=%h/src/my-repo %h/src/other-repo
+```
+
+List the checkout itself (or its `.git` and `worktree.root` when you want less open). A path
+outside the home directory needs no entry when it is writable already; a `worktree.root` outside
+the checkout needs its own entry. Restart with `systemctl --user restart lighthouse.service`.
+A path that does not exist fails the start with `226/NAMESPACE`; write `-` before it
+(`-%h/src/my-repo`) to skip a missing one.
+
+A checkout `serve` cannot write is not an error of the service: the settings API answers `409`
+with the directory and this fix, the tab shows it, and the journal holds one line per repository
+per start instead of one every five minutes.
+
 The server listens on `127.0.0.1:8127` and stores its database in
 `${XDG_STATE_HOME:-$HOME/.local/state}/lighthouse/lighthouse.db`.
 
@@ -158,8 +190,7 @@ The server listens on `127.0.0.1:8127` and stores its database in
 
 The *Judge now* button of the backlog panel (Milestones view) makes `serve` start one read-only
 `claude -p` that places the backlog issues in the open milestones. The unit gives it what it needs
-to find and run `claude`: `~/.local/bin` on the `PATH` and a writable `TMPDIR` in the
-`RuntimeDirectory`. It does not make `~/.claude` and `~/.claude.json` writable, and claude may need
+to find and run `claude`: `~/.local/bin` on the `PATH` and a private `/tmp` (`PrivateTmp=true`). It does not make `~/.claude` and `~/.claude.json` writable, and claude may need
 to write its credentials and state there. Without that access the judgment fails and the panel shows
 the error as `last_error`. Opening those two paths for the unit (for example with a drop-in
 `systemctl --user edit lighthouse.service` that adds `ReadWritePaths=-%h/.claude -%h/.claude.json`)

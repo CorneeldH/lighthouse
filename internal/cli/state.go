@@ -80,7 +80,7 @@ func newStateCommandWith(o *forgeOpener, run func(context.Context, string, int) 
 			},
 		},
 	)
-	cmd.AddCommand(newStateAnswerCommand(act), newStateDoneCommand(act))
+	cmd.AddCommand(newStateAnswerCommand(act), newStateDoneCommand(act), newStateControllerCommand(act, measuredWeekReset))
 	return usageExit(cmd)
 }
 

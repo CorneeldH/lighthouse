@@ -623,6 +623,30 @@
               ]
             },
             {
+              "key": "paths.taste_strategy",
+              "level": "advanced",
+              "required": "no",
+              "about": "The file with the strategy of the taste column, in the shape of the strategy. Never seeded; `lighthouse direction check` checks its headings and IDs when the key is set.",
+              "example": "docs/taste-strategy.md",
+              "readers": [
+                "internal/repoconfig/repoconfig.go",
+                "internal/direction/direction.go",
+                "internal/initcmd/direction.go"
+              ]
+            },
+            {
+              "key": "paths.context_strategy",
+              "level": "advanced",
+              "required": "no",
+              "about": "The file with the strategy of the context column, in the shape of the strategy. Never seeded; `lighthouse direction check` checks its headings and IDs when the key is set.",
+              "example": "docs/context-strategy.md",
+              "readers": [
+                "internal/repoconfig/repoconfig.go",
+                "internal/direction/direction.go",
+                "internal/initcmd/direction.go"
+              ]
+            },
+            {
               "key": "paths.glossary",
               "level": "advanced",
               "required": "no",

@@ -48,8 +48,7 @@ func TestServeUnitCanRunTheJudge(t *testing.T) {
 	unit := read(t, "deploy", "systemd", "lighthouse.service")
 	for _, want := range []string{
 		"Environment=PATH=%h/.local/bin:",
-		"RuntimeDirectory=lighthouse",
-		"Environment=TMPDIR=%t/lighthouse",
+		"PrivateTmp=true",
 	} {
 		if !strings.Contains(unit, want) {
 			t.Errorf("lighthouse.service lacks %q", want)

@@ -56,6 +56,9 @@ func collectAgentsview(ctx context.Context, env collectEnv, st *store.Store, rep
 	status, client := readAgentsview(ctx, avPass{env: env, st: st, opt: opt, sum: sum}, repo, roots)
 	status.Repo, status.Source, status.CheckedAt = repo.Slug, agentsviewSource, checked
 	sum.addf("%s", statusLine(status))
+	if sum.Scores > 0 {
+		sum.addf("agentsview: %d scores", sum.Scores)
+	}
 	if opt.DryRun {
 		return status, client
 	}
@@ -201,6 +204,11 @@ func topOf(s agentsview.Session, byID map[string]agentsview.Session) agentsview.
 // line of its own, like a transcript's.
 func (p avPass) session(ctx context.Context, root agentsview.Session, children []agentsview.Session) error {
 	if skip, err := p.otelOwned(ctx, root); skip || err != nil {
+		// OTel owns the usage, but the signals come from the listing, not the messages: the
+		// session row OTel stored is scored like one of this pass.
+		if skip {
+			p.score(ctx, root, nil)
+		}
 		return err
 	}
 	recorded := p.env.Now()
@@ -216,6 +224,7 @@ func (p avPass) session(ctx context.Context, root agentsview.Session, children [
 	}, p.opt)
 	p.sum.Found++
 	p.sum.record(transcripts.Session{Path: label}, out, err, p.opt.DryRun)
+	p.score(ctx, root, err)
 	return nil
 }
 

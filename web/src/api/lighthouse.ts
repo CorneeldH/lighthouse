@@ -4,6 +4,21 @@
  * lighthouse
  * OpenAPI spec version: dev
  */
+export interface FrictionCount {
+  kind: string;
+  n: number;
+}
+
+export interface AgentsviewSession {
+  /** @nullable */
+  friction: FrictionCount[] | null;
+  grade: string;
+  harness: string;
+  origin: string;
+  repo: string;
+  session: string;
+}
+
 export interface BacklogFit {
   basis?: string;
   issue: number;
@@ -259,6 +274,8 @@ export interface CoverageLine {
 }
 
 export interface CoverageReport {
+  /** @nullable */
+  agentsview_sessions?: AgentsviewSession[] | null;
   /** @nullable */
   lines: CoverageLine[] | null;
   /** @nullable */

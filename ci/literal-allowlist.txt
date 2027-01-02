@@ -39,3 +39,6 @@ pack/go/skills/go-standard/claude/SKILL.md:up (see `https://github.com/CorneeldH
 pack/python/skills/python-standard/claude/SKILL.md:While a valid usage alarm is up it does not check at all (see `https://github.com/CorneeldH/lighthouse/blob/main/docs/usage-gate.md`, *Andere
 pack/python/skills/python-standard/agents/SKILL.md:<https://github.com/CorneeldH/lighthouse/blob/main/docs/python-quality.md>.
 pack/python/skills/python-standard/claude/SKILL.md:<https://github.com/CorneeldH/lighthouse/blob/main/docs/python-quality.md>.
+pack/core/templates/strategy.md:Optional: name the column of a point (intent, taste or context) with a field `*{{heading:column}}: intent*` right after its ID (a policy bullet has no ID: the field goes at the start of its text); see https://github.com/CorneeldH/lighthouse/blob/main/docs/richting.md. Once one point has the field, every point needs one.
+pack/core/templates/tenets.md:Optional: name the column of a tenet (intent, taste or context) with a field `*{{heading:column}}: intent*` in its body; see https://github.com/CorneeldH/lighthouse/blob/main/docs/richting.md. Once one point has the field, every point needs one.
+pack/core/templates/area.md:bullets take none. See https://github.com/CorneeldH/lighthouse/blob/main/docs/richting.md. Once one

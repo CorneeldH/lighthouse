@@ -52,7 +52,7 @@ const directionTOML = "[project]\nlanguage = \"en\"\n\n[paths]\nstrategy = \"s.m
 
 const directionLabelsTOML = directionTOML + "labels = \"labels.md\"\n\n[labels]\narea_prefix = \"2-area:\"\n"
 
-const directionStrategy = "# S\n\n## Diagnosis\n\nx\n\n## For whom\n\nx\n\n## Guiding policy\n\n- x\n\n## Deliberately not\n\n- **S1** x\n\n## Roadmap\n\nx\n"
+const directionStrategy = "# S\n\n## Diagnosis\n\nx\n\n## For whom\n\nx\n\n## Guiding policy\n\n- x\n\n## Deliberately not\n\n- **S1** x\n\n## Deliberately open\n\n- **O1** x\n\n## Roadmap\n\nx\n"
 
 const directionTenets = "# T\n\n## A. One over two\n\n*Evidence*: [a](s.md), [b](s.md)\n"
 
@@ -113,7 +113,7 @@ const (
 	refsNLTOML    = refsNLProj + "\n[labels]\narea_prefix = \"2-area:\"\n\n[paths]\nlabels = \"labels.md\"\n" +
 		"strategy = \"s.md\"\ntenets = \"t.md\"\nareas = \"areas\"\n"
 	refsNLLabels   = "| Label | Kleur | Betekenis |\n|---|---|---|\n| `2-area:dispatcher` | `4C1D95` | d |\n"
-	refsNLStrategy = "# S\n\n## Diagnose\n\nx\n\n## Voor wie\n\nx\n\n## Leidend beleid\n\n- x\n\n## Bewust niet\n\n- **S1** x\n\n## Roadmap\n\nx\n"
+	refsNLStrategy = "# S\n\n## Diagnose\n\nx\n\n## Voor wie\n\nx\n\n## Leidend beleid\n\n- x\n\n## Bewust niet\n\n- **S1** x\n\n## Bewust open\n\n- **O1** x\n\n## Roadmap\n\nx\n"
 	refsNLTenets   = "# T\n\n## A. Een boven twee\n\n*Bewijs*: [a](s.md), [b](s.md)\n"
 	refsNLArea     = "# D\n\n## Crux\n\nx\n\n## Leidend beleid\n\n- x\n\n## Bewust niet\n\n- **N1** x\n"
 )

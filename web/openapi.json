@@ -1,6 +1,44 @@
 {
   "components": {
     "schemas": {
+      "AgentsviewSession": {
+        "additionalProperties": false,
+        "properties": {
+          "friction": {
+            "items": {
+              "$ref": "#/components/schemas/FrictionCount"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "grade": {
+            "type": "string"
+          },
+          "harness": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "session": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo",
+          "session",
+          "harness",
+          "grade",
+          "friction",
+          "origin"
+        ],
+        "type": "object"
+      },
       "BacklogFit": {
         "additionalProperties": false,
         "properties": {
@@ -468,6 +506,15 @@
       "CoverageReport": {
         "additionalProperties": false,
         "properties": {
+          "agentsview_sessions": {
+            "items": {
+              "$ref": "#/components/schemas/AgentsviewSession"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "lines": {
             "items": {
               "$ref": "#/components/schemas/CoverageLine"
@@ -916,6 +963,23 @@
         "required": [
           "name",
           "value"
+        ],
+        "type": "object"
+      },
+      "FrictionCount": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "n": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "n"
         ],
         "type": "object"
       },

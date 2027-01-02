@@ -51,6 +51,9 @@ type Item struct {
 	// when there is no answer.
 	Answer *string
 	Source string
+	// ByAgent is true when the answer comes recognisably from an agent (protocol.IsAgentComment):
+	// Answer stays nil, so it never counts as the choice of a human.
+	ByAgent bool
 }
 
 var recommendedSuffix = regexp.MustCompile(`(?i)\s*\((?:recommended|aanbevolen)\)\s*$`)
@@ -276,7 +279,7 @@ func answeredItems(commentID int64, qs []protocol.Question, answer string) []Ite
 	if !withOptions || text == "" {
 		return nil
 	}
-	return itemsOf(commentID, qs, options, &foundAnswer{text: text, choices: ParseAnswer(text, options)})
+	return itemsOf(commentID, qs, options, &foundAnswer{text: text, choices: ParseAnswer(text, options), agent: protocol.IsAgentComment(text)})
 }
 
 // subOptions is the option texts of each sub-question, and whether any has options.
@@ -305,7 +308,9 @@ func itemsOf(commentID int64, qs []protocol.Question, options [][]string, found 
 			Recommended: recommendedOf(q),
 			Source:      SourceController,
 		}
-		if found != nil {
+		if found != nil && found.agent {
+			it.ByAgent = true
+		} else if found != nil {
 			it.Answer = answerText(found.choices[j], options[j], found.text)
 		}
 		items = append(items, it)
@@ -338,6 +343,7 @@ func recommendedOf(q protocol.Question) []string {
 type foundAnswer struct {
 	text    string
 	choices []Choice
+	agent   bool
 }
 
 func answerBelow(rest []protocol.Comment, options [][]string) *foundAnswer {
@@ -346,7 +352,7 @@ func answerBelow(rest []protocol.Comment, options [][]string) *foundAnswer {
 			return nil
 		}
 		if protocol.IsAnswer(c.Body) {
-			return &foundAnswer{text: strings.TrimSpace(c.Body), choices: ParseAnswer(c.Body, options)}
+			return &foundAnswer{text: strings.TrimSpace(c.Body), choices: ParseAnswer(c.Body, options), agent: protocol.IsAgentComment(c.Body)}
 		}
 	}
 	return nil
@@ -382,8 +388,11 @@ type Choice struct {
 }
 
 var (
-	uiLine       = regexp.MustCompile(`^(\d+)\.\s.*?→\s*(.+)$`)
-	letterToken  = regexp.MustCompile(`^(\d*)([a-fA-F])$`)
+	uiLine      = regexp.MustCompile(`^(\d+)\.\s.*?→\s*(.+)$`)
+	letterToken = regexp.MustCompile(`^(\d*)([a-fA-F])$`)
+	// letterLead is a letter at the start of an answer with an explanation after it: `a) …`,
+	// `**a)** …`, `2b: …`, `a. …`. A bare letter-word without the mark (`a lot`) does not match.
+	letterLead   = regexp.MustCompile(`^\**(\d*)([a-fA-F])(?:\)\**|:\**|\.\**)(?:\s|$)`)
 	tokenSplitRe = regexp.MustCompile(`[,;\s]+`)
 )
 
@@ -391,7 +400,8 @@ var (
 // the option texts of each. Recognised, in this order:
 //   - the UI form of protocol.RenderAnswer, one line `<n>. <question> → <option>` per sub-question;
 //   - the bare option text, with one sub-question;
-//   - letters: `b` with one sub-question, `1b`, `1b, 2a` with any number (`<question><letter>`).
+//   - letters: `b` with one sub-question, `1b`, `1b, 2a` with any number (`<question><letter>`);
+//   - a letter with an explanation: `a) ja, want …`, `**a)** …`, `a: …`, `2b) …`.
 //
 // Anything else is ChoiceOwnText for every sub-question; an empty text is ChoiceNone. A form that
 // names only some sub-questions leaves the others ChoiceNone.
@@ -401,7 +411,7 @@ func ParseAnswer(text string, options [][]string) []Choice {
 	if text == "" || len(options) == 0 {
 		return out
 	}
-	if parseUIForm(text, options, out) || parseBareText(text, options, out) || parseLetters(text, options, out) {
+	if parseUIForm(text, options, out) || parseBareText(text, options, out) || parseLetters(text, options, out) || parseLetterLead(text, options, out) {
 		return out
 	}
 	for i := range out {
@@ -477,6 +487,48 @@ func parseLetters(text string, options [][]string, out []Choice) bool {
 	}
 	copy(out, got)
 	return true
+}
+
+// parseLetterLead reads the choices an answer gives as a letter and a mark, then an explanation,
+// one per line: `a) …`, or `1a) …` and `2b) …` for several sub-questions. A letter without a
+// number names the only sub-question and counts on the first line only. Sub-questions no line
+// names stay ChoiceNone. False when no line opens so, or a letter names no option.
+func parseLetterLead(text string, options [][]string, out []Choice) bool {
+	got := make([]Choice, len(out))
+	found := false
+	for i, line := range strings.Split(text, "\n") {
+		m := letterLead.FindStringSubmatch(strings.TrimSpace(line))
+		if m == nil {
+			if i == 0 {
+				return false // the answer does not open with a choice
+			}
+			continue // a line of explanation
+		}
+		q, opt, ok := leadTarget(m, i == 0, options)
+		if !ok {
+			return false
+		}
+		got[q] = Choice{Kind: ChoiceOption, Index: opt}
+		found = true
+	}
+	copy(out, got)
+	return found
+}
+
+// leadTarget is the sub-question and option index a letterLead match names. A match without a
+// number only names the only sub-question, and only on the first line.
+func leadTarget(m []string, first bool, options [][]string) (q, opt int, ok bool) {
+	if m[1] != "" {
+		n, _ := strconv.Atoi(m[1])
+		q = n - 1
+	} else if len(options) != 1 || !first {
+		return 0, 0, false
+	}
+	opt = strings.IndexByte(protocol.Letters, strings.ToLower(m[2])[0])
+	if q < 0 || q >= len(options) || opt < 0 || opt >= len(options[q]) {
+		return 0, 0, false
+	}
+	return q, opt, true
 }
 
 // SampleIndexes is n of the indexes 0..total-1, chosen at random with a fixed seed, ascending. n at
