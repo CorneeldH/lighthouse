@@ -152,6 +152,9 @@ func vulnFixed(ctx context.Context, deps vulnscan.Deps, base, head, acceptRef st
 	if err != nil {
 		return 0, err
 	}
+	if _, err := ssGit(toplevel, "rev-parse", "--verify", "--quiet", acceptRef+"^{commit}"); err != nil {
+		return 0, fmt.Errorf("--accept-ref %s is not a commit here; without it the stand and the scope of the PR itself would decide", acceptRef)
+	}
 	fixed := []vulnscan.Finding(nil)
 	if on || vulnscan.OnAt(toplevel, acceptRef) {
 		tip, err := ssGit(toplevel, "rev-parse", "--verify", "--quiet", head+"^{commit}")

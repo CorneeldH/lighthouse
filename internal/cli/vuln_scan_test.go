@@ -540,7 +540,6 @@ func TestRangeForcePushToDefaultBranchMeasures(t *testing.T) {
 
 const (
 	vsFixedNone      = "fixes: none\n"
-	vsFixedPrefix    = "COULD NOT CHECK — vuln-scan fixed: "
 	vsBare           = "module a\n"
 	vsGoModPath      = "go.mod"
 	vsComponentsPath = ".lighthouse/components.toml"
@@ -621,7 +620,7 @@ func TestVulnScanFixedCouldNotCheckWithoutScanner(t *testing.T) {
 
 	code, out, errOut := fixedFrom(t, vsNoScanner(&looked), []string{"a v1 GO-A"}, vsBare)
 
-	if code != vulnscan.Blocked || out != "" || !strings.HasPrefix(errOut, vsFixedPrefix) {
+	if code != vulnscan.Blocked || out != "" || !strings.HasPrefix(errOut, vulnscan.CouldNotCheckFixed) {
 		t.Errorf("exit %d, stdout %q, stderr %q; want %d, no stdout and COULD NOT CHECK", code, out, errOut, vulnscan.Blocked)
 	}
 }
@@ -632,7 +631,20 @@ func TestVulnScanFixedNeedsAcceptRef(t *testing.T) {
 
 	code, out, errOut := runVulnFixed(t, vsScanner(t), head, head)
 
-	if code != vulnscan.Blocked || out != "" || !strings.HasPrefix(errOut, vsFixedPrefix) {
+	if code != vulnscan.Blocked || out != "" || !strings.HasPrefix(errOut, vulnscan.CouldNotCheckFixed) {
 		t.Errorf("exit %d, stdout %q, stderr %q; want %d and COULD NOT CHECK", code, out, errOut, vulnscan.Blocked)
+	}
+}
+
+// A PR that switches the component off itself must not turn a missing accept ref into a green `fixes: none`.
+func TestVulnScanFixedMissingAcceptRefCouldNotCheck(t *testing.T) {
+	repo := vsRepo(t)
+	vsCommit(t, repo, map[string]string{vsComponentsPath: vsOff})
+	base, head := vsBump(t, repo, map[string]string{vsGoModPath: vsVuln("a v1 GO-A")}, map[string]string{vsGoModPath: vsBare})
+
+	code, out, errOut := runVulnFixed(t, vsScanner(t), base, head, "--accept-ref", "origin/absent")
+
+	if code != vulnscan.Blocked || out != "" || !strings.HasPrefix(errOut, vulnscan.CouldNotCheckFixed) {
+		t.Errorf("exit %d, stdout %q, stderr %q; want %d, no stdout and COULD NOT CHECK", code, out, errOut, vulnscan.Blocked)
 	}
 }
