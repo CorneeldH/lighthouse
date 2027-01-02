@@ -3,6 +3,7 @@ package server
 import (
 	"crypto/sha256"
 	"encoding/base64"
+	"io/fs"
 	"regexp"
 	"strings"
 )
@@ -40,4 +41,13 @@ func contentSecurityPolicy(html []byte) string {
 		"form-action 'self'",
 		"frame-ancestors 'none'",
 	}, "; ")
+}
+
+// indexPolicy is the policy for the index.html of site; empty when there is none.
+func indexPolicy(site fs.FS) string {
+	index, err := fs.ReadFile(site, "index.html")
+	if err != nil {
+		return ""
+	}
+	return contentSecurityPolicy(index)
 }

@@ -53,35 +53,38 @@ func TestCSPFollowsInlineScript(t *testing.T) {
 	}
 }
 
+// directive returns the directive of policy that starts with name, or "".
+func directive(policy, name string) string {
+	for _, d := range strings.Split(policy, ";") {
+		if d = strings.TrimSpace(d); strings.HasPrefix(d, name+" ") {
+			return d
+		}
+	}
+	return ""
+}
+
 func TestIndexCSPShape(t *testing.T) {
 	h := spa(siteWithScript("x()"))
-	get1 := get(h, "/").Header().Get("Content-Security-Policy")
-	req := httptest.NewRequest(http.MethodHead, "/", nil)
+	policy := get(h, "/").Header().Get("Content-Security-Policy")
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	if got := rec.Header().Get("Content-Security-Policy"); got != get1 || got == "" {
-		t.Fatalf("HEAD policy %q, GET policy %q", got, get1)
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodHead, "/", nil))
+	if got := rec.Header().Get("Content-Security-Policy"); got != policy || got == "" {
+		t.Fatalf("HEAD policy %q, GET policy %q", got, policy)
 	}
 	for _, want := range []string{"frame-ancestors 'none'", "object-src 'none'", "base-uri 'none'", "form-action 'self'"} {
-		if !strings.Contains(get1, want) {
-			t.Errorf("policy lacks %q: %s", want, get1)
+		if directive(policy, strings.Fields(want)[0]) != want {
+			t.Errorf("policy lacks %q: %s", want, policy)
 		}
 	}
-	found := false
-	for _, d := range strings.Split(get1, ";") {
-		d = strings.TrimSpace(d)
-		if strings.HasPrefix(d, "script-src ") {
-			found = true
-			if strings.Contains(d, "'unsafe-inline'") || strings.Contains(d, "'unsafe-eval'") {
-				t.Errorf("script-src is unsafe: %s", d)
-			}
-			if !strings.HasPrefix(d, "script-src 'self' 'sha256-") {
-				t.Errorf("hashes must follow 'self': %s", d)
-			}
-		}
+}
+
+func TestScriptSrcIsStrict(t *testing.T) {
+	script := directive(contentSecurityPolicy([]byte("<script>x()</script>")), "script-src")
+	if strings.Contains(script, "'unsafe-inline'") || strings.Contains(script, "'unsafe-eval'") {
+		t.Errorf("script-src is unsafe: %s", script)
 	}
-	if !found {
-		t.Errorf("no script-src in %s", get1)
+	if !strings.HasPrefix(script, "script-src 'self' 'sha256-") {
+		t.Errorf("hashes must follow 'self': %s", script)
 	}
 }
 
