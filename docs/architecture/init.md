@@ -15,6 +15,7 @@ packages:
   - internal/localinstall
   - internal/manifest
   - internal/packs
+  - internal/policy
   - internal/projectconfig
   - internal/reconcile
   - internal/settings
@@ -42,6 +43,7 @@ skills:
 | [internal/localinstall](../../internal/localinstall) | Package localinstall knows the files of a local install (`lighthouse init --local`, #1065): lighthouse keeps git status clean there, so it writes the hook registrations and the instruction blocks to the files Claude Code reads but git does not track. |
 | [internal/manifest](../../internal/manifest) | Package manifest reads and writes .lighthouse/manifest.toml, the source of truth for what `lighthouse init` installed (spec, Versiemarker en manifest). |
 | [internal/packs](../../internal/packs) | Package packs turns a package directory into units: the files, the managed block in AGENTS.md and the hook registrations that `lighthouse init` installs. |
+| [internal/policy](../../internal/policy) | Package policy resolves a policy source (a git repository plus a path in it) pinned to a commit ref. |
 | [internal/projectconfig](../../internal/projectconfig) | Package projectconfig fills in lighthouse.toml without rewriting it (spec, init punt 2). |
 | [internal/reconcile](../../internal/reconcile) | Package reconcile decides, per unit, what `lighthouse init` does with it: compare the desired content (the package), the current content (the repo) and the hash recorded in the manifest. |
 | [internal/settings](../../internal/settings) | Package settings merges the hook registrations of the lighthouse packages into .claude/settings.json (spec, init punt 5), and the "language" that follows from the language of the project. |
