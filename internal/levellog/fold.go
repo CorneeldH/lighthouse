@@ -29,7 +29,7 @@ type recorder interface {
 // db summarize the runs older than RunRetentionDays. The logbook is renamed first, so a hook that
 // writes later starts a new one, and removed only after db committed; a renamed file an earlier
 // fold left is finished first. A line that is no run is skipped. A lock per logbook keeps folds
-// apart; a fold that finds it held leaves the work to the holder and returns 0, nil. With an empty
+// apart; a fold that finds it held leaves the work and the summary to the holder and returns 0, nil. With an empty
 // repo the lines have no place to go: the logbook stays and the error says so. n counts the lines
 // handed to db.
 func FoldRuns(ctx context.Context, root, repo string, db recorder) (n int, err error) {
@@ -45,7 +45,11 @@ func FoldRuns(ctx context.Context, root, repo string, db recorder) (n int, err e
 		return 0, nil
 	}
 	if waiting {
-		if n, err = foldLocked(ctx, path, repo, db); err != nil {
+		n, err = foldLocked(ctx, path, repo, db)
+		if errors.Is(err, flock.ErrHeld) {
+			return 0, nil
+		}
+		if err != nil {
 			return n, err
 		}
 	}
@@ -59,12 +63,10 @@ func nonEmpty(path string) bool {
 	return err == nil && info.Size() > 0
 }
 
-// foldLocked folds what an earlier fold left and then the logbook at path, under its lock.
+// foldLocked folds what an earlier fold left and then the logbook at path, under its lock. A lock
+// that is held is flock.ErrHeld.
 func foldLocked(ctx context.Context, path, repo string, db recorder) (n int, err error) {
 	lock, err := flock.TryLock(strings.TrimSuffix(path, ".jsonl") + ".lock")
-	if errors.Is(err, flock.ErrHeld) {
-		return 0, nil
-	}
 	if err != nil {
 		return 0, err
 	}

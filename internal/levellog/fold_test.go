@@ -204,14 +204,28 @@ func TestFoldRunsKeepsLinesWrittenDuringFold(t *testing.T) {
 	r.wantRuns(4)
 }
 
+// summaryCounter counts the calls of SummarizeGateRuns.
+type summaryCounter struct {
+	*store.Store
+	calls *int
+}
+
+func (s summaryCounter) SummarizeGateRuns(ctx context.Context, repo string, before time.Time) error {
+	*s.calls++
+	return s.Store.SummarizeGateRuns(ctx, repo, before)
+}
+
 // Fails when two folds work on the same logbook at once: one would read a file the other removes.
+// Fails too when the one that found the lock held summarizes: the holder may not have removed its
+// file yet, and a summarized run that is handed over again counts twice.
 func TestFoldRunsConcurrentCallsCountOnce(t *testing.T) {
 	r := newFoldRig(t)
 	r.runs(5)
 	second := make(chan error, 1)
+	summaries := 0
 	db := hookedStore{r.db, func() error {
 		go func() {
-			n, err := levellog.FoldRuns(context.Background(), r.root, foldRepo, r.db)
+			n, err := levellog.FoldRuns(context.Background(), r.root, foldRepo, summaryCounter{r.db, &summaries})
 			if n != 0 {
 				t.Errorf("the second fold moved %d lines while the first held the lock", n)
 			}
@@ -221,6 +235,9 @@ func TestFoldRunsConcurrentCallsCountOnce(t *testing.T) {
 	}}
 	if n, err := levellog.FoldRuns(context.Background(), r.root, foldRepo, db); err != nil || n != 5 {
 		t.Fatalf("FoldRuns = %d, %v; want 5, nil", n, err)
+	}
+	if summaries != 0 {
+		t.Errorf("the second fold summarized %d times while the first held the lock", summaries)
 	}
 	r.wantRuns(5)
 }
