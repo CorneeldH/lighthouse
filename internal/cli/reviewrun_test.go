@@ -3,17 +3,16 @@ package cli
 import (
 	"bytes"
 	"context"
-	"github.com/CorneeldH/lighthouse/internal/otelenv"
-	"github.com/CorneeldH/lighthouse/internal/review"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/CorneeldH/lighthouse/internal/stubbin"
-
 	"github.com/spf13/cobra"
 
+	"github.com/CorneeldH/lighthouse/internal/otelenv"
+	"github.com/CorneeldH/lighthouse/internal/review"
+	"github.com/CorneeldH/lighthouse/internal/stubbin"
 	"github.com/CorneeldH/lighthouse/internal/testpath"
 )
 
