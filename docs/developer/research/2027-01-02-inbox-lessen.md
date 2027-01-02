@@ -6,7 +6,7 @@ Drie lijnen lopen door de conclusies heen.
 
 1. **De Inbox is getrieerd, niet "ongelezen".** Een item staat erin omdat er nu iets van de mens nodig is, en gaat eruit als dat is afgehandeld.
 2. **Wegzakken is niet verdwijnen.** Wat niet getoond wordt, blijft vindbaar, met de reden erbij.
-3. **Regels horen in de repo.** Vandaag staan de regels van de Inbox in Go-code (`place` in `internal/inbox/inbox.go` en `issuestate.Of`). In het ontwerp moeten ze in `lighthouse.toml` komen, zodat ze via een PR veranderen (S6 in [de strategie](../strategie.md)). Wat je in de UI filtert, blijft alleen een weergavekeuze.
+3. **Regels horen in de repo.** Vandaag staan de regels van de Inbox in Go-code (`place` in `internal/inbox/inbox.go` en `issuestate.Of`). In het ontwerp moeten ze in `lighthouse.toml` komen, zodat ze via een PR veranderen ([instellingen](../areas/settings.md)), na een besluit van de mens (S6 in [de strategie](../strategie.md)). Wat je in de UI filtert, blijft alleen een weergavekeuze.
 
 ## HEY
 
@@ -38,7 +38,7 @@ Drie lijnen lopen door de conclusies heen.
 ### Wat lighthouse overneemt of bewust niet
 
 5. **Overnemen: terugkomen op een gebeurtenis, niet alleen op een datum.** *If no reply* is een regel als "komt op als er niets gebeurt". De echte tegenhanger is een `In progress` die dagen stilligt. De andere voorbeelden in #1145 komen op door iets dat wel gebeurt (een blocker die dichtgaat, een Teruggegeven) of op een datum (`--check-on`).
-6. **Overnemen: zien dát iets terug is.** Superhuman maakt een teruggekomen bericht herkenbaar, met een merkteken en desgewenst een eigen split. Lighthouse moet dat uitbreiden met iets dat de bron niet beschrijft: een issue dat opkomt, toont in de Inbox ook waarom (bijvoorbeeld "blocker #N dicht").
+6. **Overnemen: zien dát iets terug is.** Superhuman kan wat terugkomt een eigen split geven. Lighthouse moet dat uitbreiden met iets dat de bron niet beschrijft: een issue dat opkomt, toont in de Inbox ook waarom (bijvoorbeeld "blocker #N dicht"). De spec laat dit buiten de eerste versie, behalve voor `stale`.
 7. **Bewust niet: snoozen als handeling van de gebruiker in de eerste versie.** Een wachtdatum staat al op het issue zelf (`blocked_external` met een datum) en geldt dan voor iedereen. Een persoonlijke snooze vraagt een toestand per gebruiker die de eerste versie niet nodig heeft.
 8. **Bewust niet: door de gebruiker gebouwde splits.** De twee werkstapels blijven *Needs action now* en *Needs session now*, naast *Contradictions* en de milestones zonder open issue. Meer splitsen gebeurt met filters, die niets aan de regels veranderen.
 
@@ -56,7 +56,7 @@ Drie lijnen lopen door de conclusies heen.
 ### Wat lighthouse overneemt of bewust niet
 
 9. **Overnemen: de reden is op te vragen.** Gmail laat zien waarom het iets belangrijk vindt. Lighthouse moet bij een weggezakt item de regel tonen die het deed zakken.
-10. **Bewust niet: een geleerde of verborgen rangorde.** De plaats in de Inbox volgt uit geschreven regels en het prio-gewicht, niet uit gedrag van de gebruiker. Anders verandert een instelling zonder PR (S6).
+10. **Bewust niet: een geleerde of verborgen rangorde.** De plaats in de Inbox moet volgen uit geschreven regels en het prio-gewicht, niet uit gedrag van de gebruiker. Anders zou een instelling zonder PR veranderen ([instellingen](../areas/settings.md)).
 11. **Bewust niet: een keuze uit meerdere indelingen.** Er is één betekenis van de Inbox. Twee mensen op dezelfde repo zien dezelfde regels; alleen de filters verschillen.
 
 ## Shortwave
@@ -74,7 +74,7 @@ Alles hieronder komt uit de gids [Customize your Shortwave](https://shortwave.co
 ### Wat lighthouse overneemt of bewust niet
 
 12. **Overnemen: afgehandeld en gelezen zijn twee dingen.** Alleen afhandelen haalt een item uit de Inbox; openen doet niets.
-13. **Bewust niet: iets uit beeld halen dat alleen via zoeken terug te vinden is.** Wat in Shortwave *done* is, staat in geen enkele split meer. Lighthouse telt al per stapel wat door een blokkade niet getoond wordt, en houdt dat vol voor elke reden van wegzakken.
+13. **Bewust niet: iets uit beeld halen dat alleen via zoeken terug te vinden is.** Wat in Shortwave *done* is, staat in geen enkele split meer. Lighthouse telt al per stapel wat door een blokkade niet getoond wordt, en moet dat straks voor elke reden van wegzakken doen.
 14. **Bewust niet: bundels in de eerste versie.** Elk item vraagt een eigen oordeel; een bundel die je in één keer afdoet, past daar niet bij.
 15. **Bewust niet: bezorgschema's.** De Inbox wordt gelezen als de mens tijd heeft; vasthouden tot een uur voegt niets toe.
 16. **Bewust niet: filters in vrije taal die een model uitvoert.** Regels zijn vaste voorwaarden op feiten van het issue.
@@ -107,10 +107,10 @@ Alles hieronder komt uit de gids [Customize your Shortwave](https://shortwave.co
 
 ### Wat lighthouse overneemt of bewust niet
 
-21. **Overnemen: elke reden is een filter.** GitHub heeft `reason:`. In het ontwerp hoort de reden waarom iets opkwam of wegzakte zichtbaar en filterbaar te zijn, ook voor het weggezakte.
+21. **Overnemen: elke reden is een filter.** GitHub heeft `reason:`. In het ontwerp hoort de reden waarom iets opkwam of wegzakte zichtbaar en filterbaar te zijn, ook voor het weggezakte. De spec laat dit buiten de eerste versie, behalve voor `stale`.
 22. **Bewust niet: *Done* als knop die iets uit beeld haalt zonder het af te handelen.** Bij lighthouse verdwijnt een item doordat de toestand op de forge verandert. Anders loopt de Inbox uit de pas met het issue.
 23. **Bewust niet: *Saved* of andere toestand per gebruiker in de eerste versie.** Geen gezien, bewaard of gesnoozed: de regels (straks in `lighthouse.toml`) en de feiten op het issue bepalen de plaats.
-24. **Bewust niet: filters opslaan als regels.** Een filter in de UI is een weergavekeuze van de gebruiker. Een regel die voor iedereen geldt, gaat via `lighthouse.toml` en een PR.
+24. **Bewust niet: filters opslaan als regels.** Een filter in de UI is een weergavekeuze van de gebruiker. Een regel die voor iedereen geldt, zal via `lighthouse.toml` en een PR gaan.
 
 ## Wat dit voor het ontwerp betekent
 
