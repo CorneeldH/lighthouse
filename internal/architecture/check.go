@@ -13,6 +13,8 @@ const (
 	maxSystemWords = 1000
 	maxAreaWords   = 5000
 	maxSummary     = 120
+	// maxParagraphWords is the word limit of one paragraph of any doc.
+	maxParagraphWords = 150
 	// maxCoreWords is the limit of the core area: core is the broad area (decision #836).
 	maxCoreWords = 7500
 )
@@ -283,13 +285,24 @@ func checkBlock(d *Doc, want string, limit int) []finding {
 	return append(out, checkLength(d, limit)...)
 }
 
-// checkLength is the finding when d has more words than limit.
+// checkLength is the findings when d has more words than limit or a paragraph is too long.
 func checkLength(d *Doc, limit int) []finding {
-	words := d.Words()
-	if words <= limit {
-		return nil
+	out := checkParagraphs(d)
+	if words := d.Words(); words > limit {
+		out = append(out, finding{d.Path, 1, fmt.Sprintf("doc has %d words, the limit is %d: shorten the doc or split it by topic (see docs/levende-docs.md)", words, limit), true})
 	}
-	return []finding{{d.Path, 1, fmt.Sprintf("doc has %d words, the limit is %d: shorten the doc or split it by topic (see docs/levende-docs.md)", words, limit), true}}
+	return out
+}
+
+// checkParagraphs is a finding on the first line of each paragraph of d over maxParagraphWords.
+func checkParagraphs(d *Doc) []finding {
+	var out []finding
+	for _, p := range d.Paragraphs() {
+		if p.Words > maxParagraphWords {
+			out = append(out, finding{d.Path, p.Line, fmt.Sprintf("paragraph has %d words, the limit is %d: split it or shorten it (see docs/levende-docs.md)", p.Words, maxParagraphWords), true})
+		}
+	}
+	return out
 }
 
 func firstOr(a, b string) string {

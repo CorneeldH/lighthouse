@@ -5,6 +5,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -473,6 +474,35 @@ func (d *Doc) Bullets(from, to int) []Heading {
 		default:
 			cur = -1
 		}
+	})
+	return out
+}
+
+// Paragraph is a run of prose lines: Line is its first 1-based line, Words its word count.
+type Paragraph struct {
+	Line, Words int
+}
+
+// listMarker matches the start of a list item after its indentation.
+var listMarker = regexp.MustCompile(`^([-*]|\d+\.) `)
+
+// Paragraphs is the paragraphs of d: runs of adjacent prose lines. A blank line, a heading, a
+// table line, a fence or the block ends one. Every list item starts its own paragraph, a nested
+// one too; indented continuation lines belong to the item above them.
+func (d *Doc) Paragraphs() []Paragraph {
+	var out []Paragraph
+	last := -1 // the line of the previous paragraph line, -1 when no paragraph is open
+	d.prose(func(n int, text string) {
+		t := strings.TrimSpace(text)
+		if t == "" || strings.HasPrefix(t, "#") || strings.HasPrefix(t, "|") {
+			last = -1
+			return
+		}
+		if last != n-1 || listMarker.MatchString(t) {
+			out = append(out, Paragraph{Line: n})
+		}
+		out[len(out)-1].Words += len(strings.Fields(t))
+		last = n
 	})
 	return out
 }
