@@ -120,7 +120,7 @@ func restoreAfter(t *testing.T, block string) {
 	}
 }
 
-// (d) and (e): no marker, or the block still there, is nothing to do and writes nothing.
+// (d) No open marker is nothing to do and writes nothing.
 func TestRestoreNothingToDo(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -128,8 +128,6 @@ func TestRestoreNothingToDo(t *testing.T) {
 		comments []protocol.Comment
 	}{
 		{"no marker", nil, nil},
-		{"blocked_issue still there", []string{KeyBlockedIssue}, []protocol.Comment{{Body: legacyPendingMarker}}},
-		{"blocked_external still there", []string{KeyBlockedExternal}, []protocol.Comment{{Body: legacyPendingMarker}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -142,6 +140,24 @@ func TestRestoreNothingToDo(t *testing.T) {
 				t.Errorf("edits %v, comments %d; want no write", f.edits, len(f.comments))
 			}
 		})
+	}
+}
+
+// A legacy open marker converts to the label once, also while a block label is on the issue.
+func TestRestoreConvertsOpenMarkerWhileBlocked(t *testing.T) {
+	f := &fakeForge{labels: []string{KeyBlockedExternal}, comments: []protocol.Comment{{Body: legacyPendingMarker}}}
+	restored, err := Restore(context.Background(), f, 7, keyLabels)
+	if err != nil || !restored {
+		t.Fatalf("Restore = %v, %v; want true", restored, err)
+	}
+	if !reflect.DeepEqual(f.labels, []string{KeyBlockedExternal, keyNeedsAction}) {
+		t.Errorf("labels = %v, want the block and needs_action", f.labels)
+	}
+	if got := pendingKinds(f.comments); !reflect.DeepEqual(got, []string{kindPending, kindRestored}) {
+		t.Errorf("comments = %v, want marker then restored", got)
+	}
+	if again, err := Restore(context.Background(), f, 7, keyLabels); err != nil || again {
+		t.Errorf("second Restore = %v, %v; want false", again, err)
 	}
 }
 

@@ -13,7 +13,7 @@ import (
 )
 
 // The kinds of the pending markers. A pending_action marker (legacy: no command writes it any
-// more) says that a block replaced the needs_action label; a pending_action_restored marker
+// more; Restore converts an open one to the label) says that a block replaced the needs_action label; a pending_action_restored marker
 // closes it. The last one decides.
 const (
 	kindPending  = "pending_action"
@@ -24,7 +24,7 @@ const (
 // clearedComment closes the marker as restoredComment does, for a done report (ClearAction).
 const (
 	restoredLine    = `<!-- lighthouse: {"kind":"pending_action_restored"} -->`
-	restoredComment = restoredLine + "\nDe bewaarde handeling is afgesloten; needs_action staat weer op het issue of is door een mens gezet."
+	restoredComment = restoredLine + "\nDe bewaarde handeling is afgesloten; needs_action staat nu als label op het issue."
 	clearedComment  = restoredLine + "\nDe bewaarde handeling is afgesloten; needs_action is als gedaan gemeld en van het issue gehaald."
 )
 
@@ -80,9 +80,10 @@ func closePending(ctx context.Context, f forge.Forge, nr int, closing string) er
 	return err
 }
 
-// Restore puts needs_action back on issue nr when its pending marker is open and neither block
-// label is there; it then closes the marker. Only the labels count: an open blocked_by relation
-// does not keep the action away. restored is false, with no write, when there is nothing to do.
+// Restore converts a legacy open pending marker on issue nr to the needs_action label: it adds
+// the label when absent, whatever block labels the issue carries, and then closes the marker.
+// It is a one-off converter for markers older versions wrote, to be removed in a follow-up issue.
+// restored is false, with no write, when there is no open marker.
 // The label goes first: a failed closing comment leaves the marker open, and a second Restore
 // finishes it.
 func Restore(ctx context.Context, f forge.Forge, nr int, l repoconfig.Labels) (restored bool, err error) {
@@ -91,7 +92,7 @@ func Restore(ctx context.Context, f forge.Forge, nr int, l repoconfig.Labels) (r
 		return false, keyError(keyNeedsAction)
 	}
 	is, err := f.Issue(ctx, nr)
-	if err != nil || hasKey(is.Labels, KeyBlockedIssue, l) || hasKey(is.Labels, KeyBlockedExternal, l) {
+	if err != nil {
 		return false, err
 	}
 	cs, err := f.Comments(ctx, nr)
