@@ -31,21 +31,30 @@ type BotIdentities struct {
 	Operator string
 }
 
+// prRule is one way to recognise a kind: the author the PR must have (empty when the identity
+// is not configured, then the rule never matches) and the prefix its branch must carry.
+type prRule struct {
+	kind   PRKind
+	author string
+	prefix string
+}
+
 // ClassifyPR returns the kind of an automatic PR. Author and branch prefix must both match; one
 // alone is never enough. A PR from a fork, or one whose required identity is empty, has no kind.
 func ClassifyPR(author, headRef string, fork bool, ids BotIdentities) (PRKind, bool) {
 	if fork || author == "" {
 		return "", false
 	}
-	switch {
-	case author == dependabotAuthor && strings.HasPrefix(headRef, DependabotBranchPrefix):
-		return KindDependabot, true
-	case author == ids.CIBot && strings.HasPrefix(headRef, ReleaseBranchPrefix):
-		return KindRelease, true
-	case author == ids.CIBot && strings.HasPrefix(headRef, PinsBranchPrefix):
-		return KindPins, true
-	case author == ids.Operator && strings.HasPrefix(headRef, ScheduledBranchPrefix):
-		return KindScheduled, true
+	rules := [...]prRule{
+		{KindDependabot, dependabotAuthor, DependabotBranchPrefix},
+		{KindRelease, ids.CIBot, ReleaseBranchPrefix},
+		{KindPins, ids.CIBot, PinsBranchPrefix},
+		{KindScheduled, ids.Operator, ScheduledBranchPrefix},
+	}
+	for _, r := range rules {
+		if author == r.author && strings.HasPrefix(headRef, r.prefix) {
+			return r.kind, true
+		}
 	}
 	return "", false
 }

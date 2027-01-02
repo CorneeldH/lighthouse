@@ -27,6 +27,11 @@ func TestClassifyPR(t *testing.T) {
 		{"empty CIBot", "", "release-bot/v1", false, BotIdentities{Operator: "tick-user"}, "", false},
 		{"empty CIBot pins", "", "pins/x", false, BotIdentities{Operator: "tick-user"}, "", false},
 		{"empty Operator", "", "scheduled/x-1-1", false, BotIdentities{CIBot: "paia-bot[bot]"}, "", false},
+		{"pins branch, wrong author", "alice", "pins/x", false, ids, "", false},
+		{"release branch, author set, empty CIBot", "alice", "release-bot/x", false, BotIdentities{Operator: "tick-user"}, "", false},
+		{"same login: release", "same-bot", "release-bot/v1", false, BotIdentities{CIBot: "same-bot", Operator: "same-bot"}, KindRelease, true},
+		{"same login: pins", "same-bot", "pins/x", false, BotIdentities{CIBot: "same-bot", Operator: "same-bot"}, KindPins, true},
+		{"same login: scheduled", "same-bot", "scheduled/x-1-1", false, BotIdentities{CIBot: "same-bot", Operator: "same-bot"}, KindScheduled, true},
 		{"dependabot needs no identity", "dependabot[bot]", "dependabot/x", false, BotIdentities{}, KindDependabot, true},
 	}
 	for _, c := range cases {
