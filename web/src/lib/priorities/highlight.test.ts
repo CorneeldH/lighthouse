@@ -44,12 +44,10 @@ describe('blockade kinds', () => {
     expect(matchesHighlight('dated', { state: 'ready', ...f, blockedExternal: true })).toBe(false)
     expect(matchesHighlight('dated', { state: 'ready', ...f, blockedExternal: true, dated: true })).toBe(true)
   })
-  it('lights none of the three on needs_action', () => {
+  it('shows the signs on needs_action too', () => {
     const all = { state: 'needs_action' as const, blockedIssue: true, blockedExternal: true, dated: true }
-    expect(matchesHighlight('blockedIssue', all)).toBe(false)
-    expect(matchesHighlight('blockedExternal', all)).toBe(false)
-    expect(matchesHighlight('dated', all)).toBe(false)
-    expect(showsSign(all)).toEqual({ left: false, right: false, clock: false })
+    expect(showsSign(all)).toEqual({ left: true, right: true, clock: true })
+    expect(showsSign({ state: 'needs_action', blockedIssue: false, blockedExternal: true })).toEqual({ left: false, right: true, clock: false })
   })
   it('gives the signs per kind', () => {
     expect(showsSign({ state: 'ready', ...f, blockedIssue: true })).toEqual({ left: true, right: false, clock: false })

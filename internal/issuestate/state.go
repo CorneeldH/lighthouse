@@ -64,18 +64,21 @@ type Result struct {
 // Of is the state of an issue: the first row that fits.
 //
 //  1. closed: done.
-//  2. an open question of any kind (also with a blockade): needs_action, never Blocked.
-//     Input.QuestionNeed plays no part.
+//  2. an open question of any kind (also with a blockade): needs_action, Blocked only for a
+//     blocked_* label. Input.QuestionNeed plays no part.
 //  3. the needs_session label (also with a blockade): needs_session.
-//  4. the needs_action label (also with a blockade): needs_action, never Blocked.
+//  4. the needs_action label (also with a blockade): needs_action, Blocked only for a blocked_*
+//     label.
 //  5. an open or parked run: active.
 //  6. board Status Controller with an open pull request and without a blockade: active.
 //  7. Status In progress without a blockade: active.
 //  8. else ready; so is Controller that waits on a place, the night, the tick or another issue.
 //
 // A blockade is a blocked_issue or blocked_external label or an open blocker. Blocked is true
-// for a blockade, except on a closed issue and on needs_action (open question or label): that
-// state is the hand-off to a human and shows without a blockade flag. A blockade does not change
+// for a blockade, except on a closed issue. On needs_action (open question or label) only the
+// label counts: an open blocker alone does not set Blocked there, because the human can answer
+// or act while the blocker is open; a blocked_* label says the issue cannot move now, so the
+// inbox can leave it out. A blockade does not change
 // the state of needs_session or of a run; it keeps Controller (row 6) and In progress (row 7)
 // without a run from being active.
 //
@@ -93,16 +96,17 @@ func Of(in Input, l repoconfig.Labels) Result {
 	if in.Closed {
 		return Result{State: Done}
 	}
-	blocked := has(l.BlockedIssue, l.BlockedExternal) || len(OpenBlockers(in.Blockers)) > 0
+	blockLabel := has(l.BlockedIssue, l.BlockedExternal)
+	blocked := blockLabel || len(OpenBlockers(in.Blockers)) > 0
 	run := in.Run == "open" || in.Run == "parked"
 	controller := run || in.Status == statusController || in.Waiting
 	switch {
 	case in.OpenQuestion:
-		return Result{State: NeedsAction}
+		return Result{State: NeedsAction, Blocked: blockLabel}
 	case has(l.NeedsSession):
 		return Result{State: NeedsSession, Blocked: blocked}
 	case has(l.NeedsAction):
-		return Result{State: NeedsAction}
+		return Result{State: NeedsAction, Blocked: blockLabel}
 	case run,
 		in.Status == statusController && in.OpenPR && !blocked,
 		in.Status == statusInProgress && !blocked:

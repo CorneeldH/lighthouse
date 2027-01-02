@@ -45,7 +45,7 @@ const WITH_NUMBERS: readonly WidthMode[] = ['wide', 'current']
 
 type Blockade = Pick<BlockData, 'state' | 'blockedIssue' | 'blockedExternal' | 'dated'>
 
-// Blocked for the width: the block draws a sign. A needs action issue never does (showsSign).
+// Blocked for the width: the block draws a sign.
 function isBlocked(b: Blockade): boolean {
   const sign = showsSign(b)
   return sign.left || sign.right

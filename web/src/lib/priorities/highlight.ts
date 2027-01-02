@@ -36,15 +36,14 @@ export function showsControllerBorder(issue: { state: IssueStateName; controller
 }
 
 // The signs of a block: left for a blocked_issue, right for a blocked_external, the clock for a
-// dated one (dated implies blocked_external). The one place that drops them on needs action, which
-// can take its step now whatever it waits on; the raw flags stay in derive.ts.
+// dated one (dated implies blocked_external). Needs action shows them too: a blocked_* label there
+// says the human step cannot move now (derive.ts leaves an open blocker alone out of the flags).
 export function showsSign(issue: {
   state: IssueStateName
   blockedIssue: boolean
   blockedExternal: boolean
   dated?: boolean
 }): { left: boolean; right: boolean; clock: boolean } {
-  if (issue.state === 'needs_action') return { left: false, right: false, clock: false }
   const clock = issue.dated === true
   return { left: issue.blockedIssue, right: issue.blockedExternal || clock, clock }
 }
