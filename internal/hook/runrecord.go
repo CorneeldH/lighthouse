@@ -11,10 +11,15 @@ import (
 
 // outcomeOf is how a run of a hook ended. res is the result of the hook itself, before the
 // notices of the runtime; ok is false for a hook that panicked. The order matters: a gate that
-// could not check may block, and still did not check.
+// could not check may block, and still did not check. A block with a declared reason is a block,
+// also when it quotes the token of such a gate, for example in test output.
 func outcomeOf(res Result, ok bool) levellog.Outcome {
 	switch {
-	case !ok || uncheckable(res):
+	case !ok:
+		return levellog.OutcomeCNC
+	case res.Code == 2 && reasonLeads(res.Stderr):
+		return levellog.OutcomeBlocked
+	case uncheckable(res):
 		return levellog.OutcomeCNC
 	case blocks(res):
 		return levellog.OutcomeBlocked
@@ -22,6 +27,13 @@ func outcomeOf(res Result, ok bool) levellog.Outcome {
 		return levellog.OutcomeNotice
 	}
 	return levellog.OutcomePassed
+}
+
+// reasonLeads reports whether a declared reason tag comes before the COULD NOT CHECK token in
+// stderr. Block puts its tag in front, and CouldNotCheck its token: what follows may be quoted.
+func reasonLeads(stderr string) bool {
+	said, _, _ := strings.Cut(stderr, couldNotCheck)
+	return hasReasonTag(said)
 }
 
 // uncheckable reports whether res says that the hook could not check.

@@ -32,6 +32,8 @@ func TestOutcomeOf(t *testing.T) {
 	cncDeny := map[string]any{"hookSpecificOutput": map[string]any{
 		"permissionDecision": "deny", "permissionDecisionReason": "COULD NOT CHECK: x",
 	}}
+	isolateReasons(t)
+	red := Declare("rr-outcome", "tests-red")[0]
 	tests := []struct {
 		name string
 		res  Result
@@ -49,6 +51,10 @@ func TestOutcomeOf(t *testing.T) {
 		{"exit 3", Result{Code: ExitUnknown}, true, levellog.OutcomeCNC},
 		{"CouldNotCheck", CouldNotCheck("COULD NOT CHECK: x"), true, levellog.OutcomeCNC},
 		{"systemMessage COULD NOT CHECK", Result{Output: saying("a\nCOULD NOT CHECK: x")}, true, levellog.OutcomeCNC},
+		{"block quoting the token", Block(red, "red:\n  want COULD NOT CHECK: x"), true, levellog.OutcomeBlocked},
+		{"tag per finding line, quoting the token", BlockTagged("2 findings\na.md:1 "+red.Tag()+" COULD NOT CHECK", red), true, levellog.OutcomeBlocked},
+		{"CouldNotCheck quoting a tag", CouldNotCheck("COULD NOT CHECK: aborted\n" + red.Tag() + " red"), true, levellog.OutcomeCNC},
+		{"CouldNotCheck quoting an unknown tag first", CouldNotCheck("[rr-outcome/other] COULD NOT CHECK: x"), true, levellog.OutcomeCNC},
 		{"text COULD NOT CHECK", Result{Text: "COULD NOT CHECK: x"}, true, levellog.OutcomeCNC},
 		{"deny reason COULD NOT CHECK", Result{Output: cncDeny}, true, levellog.OutcomeCNC},
 	}
