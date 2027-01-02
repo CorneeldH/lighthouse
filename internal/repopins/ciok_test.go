@@ -37,6 +37,15 @@ func TestCIOKNeedsEveryJob(t *testing.T) {
 	mustContain(t, "ci-ok", job, "NEEDS: ${{ toJSON(needs) }}")
 }
 
+// A production change that fails this test: a manual run of ci.yml, which skips the jobs that only
+// a PR has, reports a green `ci-ok` on the same commit and can hide the red one of the PR; or the
+// secret scan gets another condition and is skipped on a PR.
+func TestCIOKOfAManualRunHasAnotherName(t *testing.T) {
+	mustMatch(t, "ci-ok", ciJob(t, "ci-ok"),
+		`^    name: \$\{\{ github\.event_name == 'pull_request' && 'ci-ok' \|\| 'ci-ok-manual' \}\}$`)
+	mustMatch(t, "secret-scan-pr", ciJob(t, "secret-scan-pr"), `^    if: github\.event_name == 'pull_request'$`)
+}
+
 // runScript runs a run block with bash, as the runner does, and returns its output and exit code.
 func runScript(t *testing.T, dir, script string, env ...string) (string, int) {
 	t.Helper()

@@ -58,12 +58,19 @@ var (
 	pullRequestRE = regexp.MustCompile(`(?m)^  pull_request:.*\n((?:    .*\n)*)`)
 )
 
-// checkName is the name GitHub gives the check of a job: its `name:`, or else its key.
+// prNameRE matches a job name that differs between a PR and any other event; group 1 is the PR name.
+var prNameRE = regexp.MustCompile(`^\$\{\{ github\.event_name == 'pull_request' && '([^']+)' \|\| '[^']+' \}\}$`)
+
+// checkName is the name GitHub gives the check of a job on a PR: its `name:`, or else its key.
 func checkName(key, job string) string {
-	if m := jobNameRE.FindStringSubmatch(job); m != nil {
-		return m[1]
+	m := jobNameRE.FindStringSubmatch(job)
+	if m == nil {
+		return key
 	}
-	return key
+	if pr := prNameRE.FindStringSubmatch(m[1]); pr != nil {
+		return pr[1]
+	}
+	return m[1]
 }
 
 type checkJob struct{ file, job string }

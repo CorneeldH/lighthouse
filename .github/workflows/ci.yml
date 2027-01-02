@@ -541,7 +541,10 @@ jobs:
   # The one check of this workflow that the ruleset of main requires (.github/rulesets/main.json).
   # GitHub counts a skipped job as passed, also when it is skipped because `changes` failed, so this
   # job always runs and judges every other job. TestCIOKNeedsEveryJob keeps `needs` complete.
+  # A manual run skips the jobs that only a PR has, so it reports under another name: a green one
+  # must not stand in for the red check of the PR on the same commit.
   ci-ok:
+    name: ${{ github.event_name == 'pull_request' && 'ci-ok' || 'ci-ok-manual' }}
     needs: [changes, changelog, secret-scan, secret-scan-pr, lint-check, pack-python, go, go-test, go-e2e, go-fuzz, canary, no-python, site, web, binary]
     if: always()
     runs-on: ubuntu-latest
