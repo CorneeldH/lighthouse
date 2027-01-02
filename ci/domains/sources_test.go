@@ -86,7 +86,7 @@ var exemptions = []exemption{
 	{exact: []string{"internal/history/worktracking.go", "internal/history/worktracking_test.go"}, strip: []string{"docs/"}},
 	// docs/... are the configured paths of a fixture repo in t.TempDir(), never this repo's docs;
 	// the real documents are classified as go by goDocs and goDocPrefixes.
-	{exact: []string{"internal/direction/direction_test.go", "internal/direction/refs_test.go", "internal/direction/columns_test.go"}, strip: []string{"docs/"}},
+	{exact: []string{"internal/direction/direction_test.go", "internal/direction/refs_test.go", "internal/direction/columns_test.go", "internal/direction/read_test.go", "internal/direction/readgit_test.go"}, strip: []string{"docs/"}},
 	// docs/richting.md is a pointer printed in a finding and a note, never read from this repo;
 	// docs/developer/strategie.md is a fixture file in the test's own temp repo.
 	{exact: []string{"internal/direction/direction.go", "internal/initcmd/direction.go"}, strip: []string{"docs/richting.md"}},

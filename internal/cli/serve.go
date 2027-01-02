@@ -80,7 +80,7 @@ func newServeCommand() *cobra.Command {
 			}
 			hub := loadHub(cmd.ErrOrStderr())
 			roots := repoRoots(cfg.Repos, repo)
-			return serve(ctx, addr, dbPath, served, meta, brakeSettings{threshold: cfg.FaultAlertAfter, names: nodeNames(cfg)}, node, newLevelReader(cfg, repo), hub, roots, overviewInterval, server.PrioritiesInterval, cmd.ErrOrStderr())
+			return serve(ctx, addr, dbPath, served, meta, brakeSettings{threshold: cfg.FaultAlertAfter, names: nodeNames(cfg)}, node, newLevelReader(cfg, repo), hub, roots, directionReader(cfg.Repos, repo), overviewInterval, server.PrioritiesInterval, cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&addr, "addr", defaultAddr, "address to listen on")
@@ -303,9 +303,9 @@ func nodeRoutes(hostToml string, cfg hostconfig.Dispatch, getenv func(string) st
 // within shutdownTimeout. An empty dbPath means the default path. The repos of rs feed the forge
 // endpoints through one RepoCache (interval and prioInterval its build intervals), and its slugs
 // pick the rows of the tick state that /api/runs shows. node, when not nil, is the
-// node-API under /api/node/. levels, when not nil, serves the level endpoints. brake is read at startup: a changed fault_alert_after needs a restart.
+// node-API under /api/node/. directions, when not nil, serves GET /api/direction. levels, when not nil, serves the level endpoints. brake is read at startup: a changed fault_alert_after needs a restart.
 func serve(ctx context.Context, addr, dbPath string, rs serveForge, meta server.RunsMeta, brake brakeSettings, node http.Handler, levels server.LevelReader, hub hostconfig.Hub, roots map[string]string,
-	interval, prioInterval time.Duration, errOut io.Writer) error {
+	directions server.DirectionReader, interval, prioInterval time.Duration, errOut io.Writer) error {
 	if dbPath == "" {
 		p, err := store.DefaultPath()
 		if err != nil {
@@ -384,6 +384,7 @@ func serve(ctx context.Context, addr, dbPath string, rs serveForge, meta server.
 		Node:      node,
 		Levels:    levels,
 		Telemetry: telemetryReader,
+		Direction: directions,
 		HubIngest: hubIngestHandler(st.DB, hub, errOut),
 		HubLevel:  hubLevelFunc(st.DB, hub, roots),
 		Settings:  settingsAPI,

@@ -159,7 +159,7 @@ export function DepsView({ graph, repos, selected, colors, depsOrder, highlight,
   return (
     <div data-testid="view-deps" className="space-y-4">
       {top.nodes.length === 0 && stuckCount === 0 ? (
-        <EmptyState what="No open issues in view." next="Open an issue on the forge, or widen the repo or milestone filter." />
+        <EmptyState what="No open issues in view." next="Open an issue on the forge, or widen the milestone filter." />
       ) : top.nodes.length === 0 ? (
         <p className="text-muted-foreground">Nothing in view can start now.</p>
       ) : (

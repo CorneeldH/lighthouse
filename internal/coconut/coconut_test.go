@@ -9,6 +9,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/coconut"
 	"github.com/CorneeldH/lighthouse/internal/levelreport"
 	"github.com/CorneeldH/lighthouse/internal/levels"
+	"github.com/CorneeldH/lighthouse/internal/store"
 )
 
 var now = time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
@@ -79,7 +80,7 @@ func TestAssessOnGateCaughtUnmeasured(t *testing.T) {
 	in := coconut.Inputs{Level: level(40, nil,
 		levelreport.Component{Name: "main-commit-gate", Stand: levels.StandOn})}
 	p := part(t, coconut.Assess(in, time.Time{}, now), "main-commit-gate")
-	want := "a block or notice of a hook on stand on does not reach the log: only stand log is counted"
+	want := "a block or notice of a hook on stand on does not reach the log: only stand log is counted (see blocked and notices)"
 	if got := unmeasured(t, p.Caught); got != want {
 		t.Errorf("caught reason = %q, want %q", got, want)
 	}
@@ -386,5 +387,168 @@ func TestAssessTestsNoteSaysInteractiveOnly(t *testing.T) {
 	}
 	if got := part(t, coconut.Assess(in, time.Time{}, now), "tests").Note; !strings.Contains(got, "interactive sessions only") {
 		t.Errorf("note = %q, want interactive sessions only", got)
+	}
+}
+
+const (
+	runGate  = "memory-gate"
+	ciGate   = "glossary"
+	mRan     = "ran"
+	mBlocked = "blocked"
+	mCost    = "cost"
+)
+
+// runInputs has the gate memory-gate measured by the hook runtime, with the given totals.
+func runInputs(stand levels.Stand, totals map[string]store.GateRunTotal, why string) coconut.Inputs {
+	return coconut.Inputs{
+		Level:              level(40, nil, levelreport.Component{Name: runGate, Stand: stand}),
+		Recorded:           map[string]bool{runGate: true},
+		GateRuns:           totals,
+		EverRan:            map[string]bool{runGate: true},
+		GateRunsUnmeasured: why,
+	}
+}
+
+// runMeasures are the measures of a gate that come from its runs, by their JSON name.
+func runMeasures(p coconut.Part) map[string]coconut.Measure {
+	return map[string]coconut.Measure{mRan: p.Ran, mBlocked: p.Blocked, "notices": p.Notices, mCost: p.Cost}
+}
+
+func wantReason(t *testing.T, p coconut.Part, reason string) {
+	t.Helper()
+	for name, m := range runMeasures(p) {
+		if got := unmeasured(t, m); got != reason {
+			t.Errorf("%s %s reason = %q, want %q", p.Name, name, got, reason)
+		}
+	}
+	if p.CostUnit != "" {
+		t.Errorf("%s cost unit = %q without a cost", p.Name, p.CostUnit)
+	}
+}
+
+func wantRunValues(t *testing.T, p coconut.Part, want map[string]int) {
+	t.Helper()
+	for name, m := range runMeasures(p) {
+		if got := value(t, m); got != want[name] {
+			t.Errorf("%s = %d, want %d", name, got, want[name])
+		}
+	}
+}
+
+// Classification: an output change; the surface is the JSON of a gate. It fails when a total of
+// the runs is dropped, crossed or not serialised.
+func TestAssessGateWithRunsShowsRunsBlockedNoticesDuration(t *testing.T) {
+	in := runInputs(levels.StandOn, map[string]store.GateRunTotal{
+		runGate: {Runs: 9, Passed: 4, Notices: 2, Blocked: 3, DurationUS: 119_001},
+	}, "")
+	p := part(t, coconut.Assess(in, time.Time{}, now), runGate)
+	wantRunValues(t, p, map[string]int{mRan: 9, mBlocked: 3, "notices": 2, mCost: 120})
+	b, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"ran":{"value":9}`, `"blocked":{"value":3}`, `"notices":{"value":2}`, `"cost":{"value":120}`, `"cost_unit":"ms"`} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("no %s in %s", want, b)
+		}
+	}
+}
+
+// Classification: pure logic. It fails when the total is cut to whole milliseconds, so that short
+// runs add up to no time, or when a total of zero is rounded up.
+func TestAssessRoundsTotalDurationUpToMilliseconds(t *testing.T) {
+	for us, want := range map[int64]int{0: 0, 1: 1, 999: 1, 1000: 1, 1001: 2} {
+		in := runInputs(levels.StandOn, map[string]store.GateRunTotal{runGate: {Runs: 1, DurationUS: us}}, "")
+		if got := value(t, part(t, coconut.Assess(in, time.Time{}, now), runGate).Cost); got != want {
+			t.Errorf("cost of %d us = %d ms, want %d", us, got, want)
+		}
+	}
+}
+
+// At risk: a gate without a run in the period shown as unmeasured while runs are recorded.
+func TestAssessGateWithoutRunInPeriodIsMeasuredZero(t *testing.T) {
+	p := part(t, coconut.Assess(runInputs(levels.StandOn, nil, ""), time.Time{}, now), runGate)
+	wantRunValues(t, p, map[string]int{})
+}
+
+const neverRan = "no run of this gate recorded yet: it never fired, or cannot record on this setup"
+
+// At risk: a gate that cannot record on this setup shown with a measured zero, because another
+// gate of the repo has runs.
+func TestAssessGateThatNeverRecordedHasReasonNotZero(t *testing.T) {
+	in := runInputs(levels.StandOn, map[string]store.GateRunTotal{ciGate: {Runs: 3}}, "")
+	in.EverRan = map[string]bool{ciGate: true}
+	wantReason(t, part(t, coconut.Assess(in, time.Time{}, now), runGate), neverRan)
+}
+
+// At risk: a pre-push gate that does nothing on stand log shown with the runs from when it was on,
+// or the one that does run on log losing its runs.
+func TestAssessScanGateOnStandLog(t *testing.T) {
+	for name, reason := range map[string]string{
+		scanGate:         "does nothing on stand log: not recorded",
+		"sensitive-refs": "does nothing on stand log: not recorded",
+		otherScanGate:    "",
+	} {
+		in := coconut.Inputs{
+			Level:    level(40, nil, levelreport.Component{Name: name, Stand: levels.StandLog}),
+			Recorded: map[string]bool{name: true},
+			EverRan:  map[string]bool{name: true},
+			GateRuns: map[string]store.GateRunTotal{name: {Runs: 2, Blocked: 1}},
+		}
+		p := part(t, coconut.Assess(in, time.Time{}, now), name)
+		if reason != "" {
+			wantReason(t, p, reason)
+			continue
+		}
+		wantRunValues(t, p, map[string]int{mRan: 2, mBlocked: 1})
+	}
+}
+
+// At risk: no history at all read as a gate that never ran.
+func TestAssessGateWithoutHistoryHasReason(t *testing.T) {
+	const why = "no gate runs recorded yet: the hook records from this version on"
+	p := part(t, coconut.Assess(runInputs(levels.StandOn, nil, why), time.Time{}, now), runGate)
+	wantReason(t, p, why)
+}
+
+// At risk: a part that never reaches the hook runtime shown with a zero.
+func TestAssessCIGateHasNotRecordedReasonNotZero(t *testing.T) {
+	for _, name := range []string{ciGate, "run.sh", "blocking"} {
+		in := runInputs(levels.StandOn, map[string]store.GateRunTotal{}, "")
+		in.Level = level(40, nil, levelreport.Component{Name: name, Stand: levels.StandOn})
+		p := part(t, coconut.Assess(in, time.Time{}, now), name)
+		wantReason(t, p, "runs outside the hook runtime: not recorded")
+	}
+}
+
+// At risk: a gate that is off reporting another reason, or old runs of it.
+func TestAssessGateOffKeepsReasonOff(t *testing.T) {
+	in := runInputs(levels.StandOff, map[string]store.GateRunTotal{runGate: {Runs: 1}}, "")
+	wantReason(t, part(t, coconut.Assess(in, time.Time{}, now), runGate), "off")
+}
+
+// At risk: a skill, section or test serialised with an empty blocked or notices.
+func TestAssessEveryPartHasBlockedAndNotices(t *testing.T) {
+	in := coconut.Inputs{Level: level(40, nil, levelreport.Component{Name: "skill:start-issue", Stand: levels.StandOn})}
+	for _, p := range coconut.Assess(in, time.Time{}, now).Parts {
+		unmeasured(t, p.Blocked)
+		unmeasured(t, p.Notices)
+	}
+}
+
+// At risk: counts of a part of the window read as counts of all of it, or a date shown without
+// history.
+func TestAssessReportsSinceWhenRunsAreRecorded(t *testing.T) {
+	in := runInputs(levels.StandOn, nil, "")
+	in.RunsRecordedSince = now.AddDate(0, 0, -3)
+	if got, want := coconut.Assess(in, time.Time{}, now).RunsRecordedSince, ago(3); got != want {
+		t.Errorf("runs recorded since = %q, want %q", got, want)
+	}
+	b, err := json.Marshal(coconut.Assess(runInputs(levels.StandOn, nil, "why"), time.Time{}, now))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "runs_recorded_since") {
+		t.Errorf("unknown date serialised: %s", b)
 	}
 }

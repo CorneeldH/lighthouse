@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '@/App'
 import { newQueryClient } from '@/lib/queries'
-import { PrioritiesTab } from './PrioritiesTab'
+import { PrioritiesBody } from './PrioritiesTab'
 
 const json = (body: unknown, status = 200) =>
   Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }))
@@ -64,11 +64,11 @@ function stub(priorities: () => Promise<Response>) {
   return fetch
 }
 
-function renderTab() {
+function renderTab(repo = 'a/x') {
   const client = newQueryClient()
   render(
     <QueryClientProvider client={client}>
-      <PrioritiesTab />
+      <PrioritiesBody repo={repo} />
     </QueryClientProvider>,
   )
   return client
@@ -87,25 +87,26 @@ afterEach(() => {
   history.replaceState(null, '', '/')
 })
 
-describe('PrioritiesTab', () => {
+describe('PrioritiesBody', () => {
   it('shows Loading… while the request is pending', () => {
     stub(() => new Promise<Response>(() => {}))
     renderTab()
     expect(screen.getByText('Loading…')).toBeTruthy()
   })
 
-  it('all repo chips start on', async () => {
-    stub(() => json(PRIORITIES))
+  it('shows no Repos filter and asks the server for the chosen repo only, whatever the Inbox filter hides', async () => {
+    localStorage.setItem('lighthouse.repos', JSON.stringify({ hidden: ['a/x'] }))
+    const fetch = stub(() => json(PRIORITIES))
     renderTab()
-    const chip = await screen.findByRole('button', { name: 'a/x' })
-    expect(chip.getAttribute('aria-pressed')).toBe('true')
-    expect(screen.getByRole('button', { name: 'a/y' }).getAttribute('aria-pressed')).toBe('true')
+    await waitFor(() => expect(fetch.mock.calls.map((c) => c[0])).toContain('/api/priorities?hidden=a%2Fy'))
+    await waitFor(() => expect(screen.getByRole('button', { name: /Dependencies/ }).textContent).toContain('3'))
+    expect(screen.queryByRole('group', { name: 'Repos' })).toBeNull()
   })
 
   it('shows the counts in the switcher', async () => {
     stub(() => json(PRIORITIES))
     renderTab()
-    await screen.findByRole('button', { name: 'a/x' })
+    await screen.findByTestId('view-deps')
     expect(screen.getByRole('button', { name: /Dependencies/ }).textContent).toContain('3')
     expect(screen.getByRole('button', { name: /^Milestones/ }).textContent).toContain('1')
     expect(screen.queryByRole('button', { name: /Backlog/ })).toBeNull()
@@ -114,27 +115,13 @@ describe('PrioritiesTab', () => {
   it('counts every open issue in view, loose ones included, without grey cards', async () => {
     stub(() => json(WITH_EXT))
     renderTab()
-    await screen.findByRole('button', { name: 'a/x' })
+    await screen.findByTestId('view-deps')
     expect(screen.getByRole('button', { name: /Dependencies/ }).textContent).toContain('3')
     cleanup()
-    // A blocker in a repo switched off is a grey card and does not count.
-    localStorage.setItem('lighthouse.priorities', JSON.stringify({ view: 'deps' }))
-    localStorage.setItem('lighthouse.repos', JSON.stringify({ hidden: ['a/x'] }))
+    // A blocker in another repo is a grey card and does not count.
     stub(() => json({ ...PRIORITIES, repos: [PRIORITIES.repos[0], { ...PRIORITIES.repos[1], issues: [{ ...PRIORITIES.repos[0].issues[2], number: 9, blocked_by: [{ repo: 'a/x', issue: 1 }] }] }] }))
-    renderTab()
-    await screen.findByRole('button', { name: 'a/y' })
-    expect(screen.getByRole('button', { name: /Dependencies/ }).textContent).toContain('1')
-  })
-
-  it('a chip toggle filters the counts and survives a remount through the prefs', async () => {
-    stub(() => json(PRIORITIES))
-    renderTab()
-    fireEvent.click(await screen.findByRole('button', { name: 'a/x' }))
-    expect(screen.getByRole('button', { name: 'a/x' }).getAttribute('aria-pressed')).toBe('false')
-    expect(screen.getByRole('button', { name: /Dependencies/ }).textContent).toContain('0')
-    cleanup()
-    renderTab()
-    expect((await screen.findByRole('button', { name: 'a/x' })).getAttribute('aria-pressed')).toBe('false')
+    renderTab('a/y')
+    await waitFor(() => expect(screen.getByRole('button', { name: /Dependencies/ }).textContent).toContain('1'))
   })
 
   it('the switcher swaps the view', async () => {
@@ -182,39 +169,6 @@ describe('PrioritiesTab', () => {
     const ready = (slug: string): Source => ({ slug, state: 'ready', refreshing: false })
     const region = () => screen.getByRole('region', { name: 'Priorities' })
 
-    it('a repo switched off stays a chip although the answer has none of its items', async () => {
-      localStorage.setItem('lighthouse.priorities', JSON.stringify({ view: 'deps' }))
-      localStorage.setItem('lighthouse.repos', JSON.stringify({ hidden: ['a/y'] }))
-      const fetch = stub(() => json(PRIORITIES))
-      renderTab()
-      expect((await screen.findByRole('button', { name: 'a/y' })).getAttribute('aria-pressed')).toBe('false')
-      expect(fetch.mock.calls[0][0]).toBe('/api/priorities?hidden=a%2Fy')
-    })
-
-    it('orders the repo chips as the sources, the configuration order, not alphabetically', async () => {
-      stub(() => json({ ...PRIORITIES, sources: [ready('a/z'), ready('a/x'), ready('a/y')] }))
-      renderTab()
-      await screen.findByRole('button', { name: 'a/z' })
-      const names = within(screen.getByRole('group', { name: 'Repos' })).getAllByRole('button').map((b) => b.textContent)
-      expect(names.filter((n) => n?.startsWith('a/'))).toEqual(['a/z', 'a/x', 'a/y'])
-    })
-
-    it('a repo without an overview, only in the sources, is a chip and the page does not break', async () => {
-      stub(() => json({ ...PRIORITIES, sources: [ready('a/x'), ready('a/y'), { slug: 'a/z', state: 'loading', refreshing: false }] }))
-      renderTab()
-      expect((await screen.findByRole('button', { name: 'a/z' })).getAttribute('aria-pressed')).toBe('true')
-      expect(screen.getByTestId('view-deps')).toBeTruthy()
-    })
-
-    it('switching a repo off asks the server for the others', async () => {
-      const fetch = stub(() => json(PRIORITIES))
-      renderTab()
-      fireEvent.click(await screen.findByRole('button', { name: 'a/y' }))
-      await waitFor(() => expect(fetch.mock.calls.map((c) => c[0])).toContain('/api/priorities?hidden=a%2Fy'))
-      fireEvent.click(screen.getByRole('button', { name: 'a/x' }))
-      await waitFor(() => expect(fetch.mock.calls.map((c) => c[0])).toContain('/api/priorities?hidden=a%2Fx%2Ca%2Fy'))
-    })
-
     it('[UI-16] a failed repo with data gets one line above the views with the time of its data', async () => {
       stub(() => json({ ...PRIORITIES, sources: [{ slug: 'a/x', state: 'failed', refreshing: false, built_at: AT, error: 'forge GET: deadline exceeded' }, ready('a/y')] }))
       renderTab()
@@ -226,19 +180,16 @@ describe('PrioritiesTab', () => {
 
     it('[UI-16] a failed repo without data gets its error without a time', async () => {
       stub(() => json({ ...PRIORITIES, repos: [PRIORITIES.repos[0]], sources: [ready('a/x'), { slug: 'a/y', state: 'failed', refreshing: false, error: 'no token' }] }))
-      renderTab()
+      renderTab('a/y')
       const alert = await within(await screen.findByRole('region', { name: 'Priorities' })).findByRole('alert')
       expect(alert.textContent).toMatch(/^a\/y: no token/)
       expect(alert.textContent).not.toMatch(/showing data from/)
     })
 
-    it('[UI-15] a loading repo gets a loading line, which goes at once when that repo is switched off', async () => {
-      let calls = 0
-      stub(() => (calls++ === 0 ? json({ ...PRIORITIES, sources: [ready('a/x'), { slug: 'a/y', state: 'loading', refreshing: false }] }) : new Promise<Response>(() => {})))
+    it('[UI-15] the chosen repo that is loading gets a loading line, another one gets none', async () => {
+      stub(() => json({ ...PRIORITIES, sources: [{ slug: 'a/x', state: 'loading', refreshing: false }, { slug: 'a/y', state: 'loading', refreshing: false }] }))
       renderTab()
-      expect((await screen.findByText('a/y: loading…')).closest('[role="status"]')).not.toBeNull()
-      // The new answer never comes: the earlier one stays on screen, without the line of a/y.
-      fireEvent.click(screen.getByRole('button', { name: 'a/y' }))
+      expect((await screen.findByText('a/x: loading…')).closest('[role="status"]')).not.toBeNull()
       expect(screen.queryByText('a/y: loading…')).toBeNull()
     })
 
@@ -282,7 +233,7 @@ describe('PrioritiesTab', () => {
       expect(screen.queryByText('Nothing yet in the repos read so far.')).toBeNull()
     })
 
-    it('a blocker in a repo switched off becomes the grey card without a title', async () => {
+    it('a blocker in another repo becomes the grey card without a title', async () => {
       const blocked = {
         repos: [
           { slug: 'a/x', issues: [{ number: 1, title: 't1', url: 'u1', status: 'To do', labels: [], open_question: false, open_pr: false, blocked_by: [{ repo: 'a/y', issue: 4 }] }], milestones: [] },
@@ -292,8 +243,6 @@ describe('PrioritiesTab', () => {
       }
       stub(() => json(blocked))
       renderTab()
-      expect((await screen.findByTestId('node-a/y#4')).textContent).toContain('Hidden title')
-      fireEvent.click(screen.getByRole('button', { name: 'a/y' }))
       await waitFor(() => expect(screen.getByTestId('node-a/y#4').textContent).not.toContain('Hidden title'))
       expect(screen.getByTestId('node-a/y#4').textContent).toContain('a/y 4')
     })
@@ -318,77 +267,47 @@ describe('PrioritiesTab', () => {
     // Blocked external starts folded: its cards render once it is open.
     const openExt = () => fireEvent.click(screen.getByRole('button', { name: /^Blocked external/ }))
 
-    it('colours each card by family of its repo place and tint of its milestone number', async () => {
-      stub(() => json(TWO))
-      renderTab()
-      await screen.findByRole('button', { name: 'a/x' })
-      openExt()
+    // The family is the repo by its place in the sources, also when it is the only one shown.
+    it.each([
       // a/x is repo place 0, milestone 1: family 1, tint 1 % 3 + 1 = 2.
-      expect(strip('blocked-external-a/x#1')).toBe('var(--ms-1-2)')
+      ['a/x', 'var(--ms-1-2)'],
       // a/y is repo place 1, milestone 5: family 2, tint 5 % 3 + 1 = 3.
-      expect(strip('blocked-external-a/y#1')).toBe('var(--ms-2-3)')
+      ['a/y', 'var(--ms-2-3)'],
+    ])('colours the cards of %s by family of its repo place and tint of its milestone number', async (repo, colour) => {
+      stub(() => json(TWO))
+      renderTab(repo)
+      fireEvent.click(await screen.findByRole('button', { name: /^Blocked external/ }))
+      await waitFor(() => expect(strip(`blocked-external-${repo}#1`)).toBe(colour))
     })
 
     it('a milestone option keeps its colour while filtering', async () => {
       stub(() => json(TWO))
-      renderTab()
-      await screen.findByRole('button', { name: 'a/x' })
-      openExt()
-      const swatch = () => {
-        const chip = within(screen.getByRole('group', { name: 'Milestone filter' })).getByRole('button', { name: 'a/y · Beta' })
-        return (chip.querySelector('i') as HTMLElement).style.background
-      }
+      renderTab('a/y')
+      fireEvent.click(await screen.findByRole('button', { name: /^Blocked external/ }))
+      const chip = (name: string) => within(screen.getByRole('group', { name: 'Milestone filter' })).getByRole('button', { name })
+      const swatch = () => (chip('Beta').querySelector('i') as HTMLElement).style.background
       const before = swatch()
-      fireEvent.click(within(screen.getByRole('group', { name: 'Milestone filter' })).getByRole('button', { name: 'a/x · Alpha' }))
-      const after = swatch()
-      expect(after).toBe(before)
-      expect(after).toBe(strip('blocked-external-a/y#1'))
-    })
-
-    it('a milestone keeps its colour when a repo is switched off', async () => {
-      stub(() => json(TWO))
-      renderTab()
-      await screen.findByRole('button', { name: 'a/x' })
-      openExt()
-      const before = strip('blocked-external-a/y#1')
-      fireEvent.click(screen.getByRole('button', { name: 'a/x' }))
-      expect(screen.queryByTestId('blocked-external-a/x#1')).toBeNull()
-      expect(strip('blocked-external-a/y#1')).toBe(before)
-      expect(before).toBe('var(--ms-2-3)')
+      expect(before).toBe(strip('blocked-external-a/y#1'))
+      fireEvent.click(chip('Without milestone'))
+      expect(swatch()).toBe(before)
     })
 
     it('a milestone keeps its colour when another milestone closes', async () => {
       const without = { ...TWO, repos: [{ ...TWO.repos[0], milestones: [ms(1, 'Alpha')] }, TWO.repos[1]] }
-      stub(() => json(TWO))
-      renderTab()
-      await screen.findByRole('button', { name: 'a/x' })
-      openExt()
-      const before = strip('blocked-external-a/y#1')
-      cleanup()
-      localStorage.clear()
-      stub(() => json(without))
-      renderTab()
-      await screen.findByRole('button', { name: 'a/x' })
-      openExt()
-      expect(strip('blocked-external-a/y#1')).toBe(before)
-      expect(strip('blocked-external-a/x#1')).toBe('var(--ms-1-2)')
-    })
-
-    it('milestones of two repos are told apart by family', async () => {
-      stub(() => json(TWO))
-      renderTab()
-      await screen.findByRole('button', { name: 'a/x' })
-      const group = within(screen.getByRole('group', { name: 'Milestone filter' }))
-      const family = (name: string) =>
-        (group.getByRole('button', { name }).querySelector('i') as HTMLElement).style.background.match(/--ms-(\d)-/)?.[1]
-      expect(family('a/x · Alpha')).toBe('1')
-      expect(family('a/y · Beta')).toBe('2')
+      for (const body of [TWO, without]) {
+        stub(() => json(body))
+        renderTab()
+        fireEvent.click(await screen.findByRole('button', { name: /^Blocked external/ }))
+        await waitFor(() => expect(strip('blocked-external-a/x#1')).toBe('var(--ms-1-2)'))
+        cleanup()
+        localStorage.clear()
+      }
     })
 
     it('a milestone has the same colour on Dependencies, Milestones and Status; the backlog stays neutral', async () => {
-      stub(() => json({ ...TWO, repos: [{ ...TWO.repos[0], issues: [...TWO.repos[0].issues, iss(9, null)] }, TWO.repos[1]] }))
-      renderTab()
-      await screen.findByRole('button', { name: 'a/x' })
+      stub(() => json({ ...TWO, repos: [TWO.repos[0], { ...TWO.repos[1], issues: [...TWO.repos[1].issues, iss(9, null)] }] }))
+      renderTab('a/y')
+      await screen.findByTestId('view-deps')
       // The same milestone (a/y 5) on each view: a card strip, a row swatch, a status stripe.
       openExt()
       expect(strip('blocked-external-a/y#1')).toBe('var(--ms-2-3)')
@@ -403,7 +322,7 @@ describe('PrioritiesTab', () => {
     it('shows no milestone legend on any view: the rows, the tooltip and the filter chips name them', async () => {
       stub(() => json(TWO))
       renderTab()
-      await screen.findByRole('button', { name: 'a/x' })
+      await screen.findByTestId('view-deps')
       for (const name of [/^Dependencies/, /^Milestones/, /^Status/]) {
         fireEvent.click(screen.getByRole('button', { name }))
         expect(screen.queryByRole('list', { name: 'Milestones' })).toBeNull()
@@ -419,7 +338,7 @@ describe('PrioritiesTab', () => {
       fireEvent.mouseEnter(card)
       const tip = screen.getByRole('tooltip')
       expect(tip.textContent).toContain('a/x 2 · t2')
-      expect(tip.textContent).toContain('a/x · Alpha')
+      expect(tip.textContent).toContain('Alpha')
       expect(tip.textContent).toContain('to do')
       expect(card.getAttribute('aria-describedby')).toBe(tip.id)
       fireEvent.mouseLeave(card)
@@ -435,14 +354,14 @@ describe('PrioritiesTab', () => {
 
     it('names the milestone of a Blocked external card too, the only cards when no relation is in view', async () => {
       stub(() => json(TWO))
-      renderTab()
+      renderTab('a/y')
       fireEvent.click(await screen.findByRole('button', { name: /^Blocked external/ }))
       const card = screen.getByTestId('blocked-external-a/y#1')
       fireEvent.mouseEnter(card)
-      expect(screen.getByRole('tooltip').textContent).toContain('a/y · Beta')
+      expect(screen.getByRole('tooltip').textContent).toContain('Beta')
       fireEvent.mouseLeave(card)
       fireEvent.focus(card)
-      expect(screen.getByRole('tooltip').textContent).toContain('a/y · Beta')
+      expect(screen.getByRole('tooltip').textContent).toContain('Beta')
       expect(card.getAttribute('aria-describedby')).toBe(screen.getByRole('tooltip').id)
       fireEvent.scroll(window)
       expect(screen.queryByRole('tooltip')).toBeNull()
@@ -451,7 +370,7 @@ describe('PrioritiesTab', () => {
     it('lists the states in the order of the status board, then the blockades', async () => {
       stub(() => json(TWO))
       renderTab()
-      await screen.findByRole('button', { name: 'a/x' })
+      await screen.findByTestId('view-deps')
       const items = within(legend()).getAllByRole('listitem')
       expect(items.map((li) => li.textContent)).toEqual(['needs session', 'to do', 'active', 'needs action', 'done', 'blocked by issue', 'blocked external', 'dated'])
       expect(within(legend()).getAllByTestId('legend-block').map((b) => b.getAttribute('data-state'))).toEqual([
@@ -467,7 +386,7 @@ describe('PrioritiesTab', () => {
     it('underlines no word in the legend and shows a dot on needs action', async () => {
       stub(() => json(TWO))
       renderTab()
-      await screen.findByRole('button', { name: 'a/x' })
+      await screen.findByTestId('view-deps')
       const legend = screen.getByRole('list', { name: 'Legend' })
       for (const el of Array.from(legend.querySelectorAll('span'))) expect(el.className).not.toContain('underline')
       const action = within(legend).getAllByTestId('legend-block').find((b) => b.getAttribute('data-state') === 'needs_action')!
@@ -486,12 +405,6 @@ describe('PrioritiesTab', () => {
       expect(screen.queryByTestId('legend-shaping')).toBeNull()
     })
 
-    it('a stored hidden repo the server no longer knows hides nothing', async () => {
-      localStorage.setItem('lighthouse.repos', JSON.stringify({ hidden: ['gone/z'] }))
-      stub(() => json(TWO))
-      renderTab()
-      expect((await screen.findByRole('button', { name: 'a/x' })).getAttribute('aria-pressed')).toBe('true')
-    })
   })
 
   // Click a shape of the legend: its issues stay lit, every other issue is dimmed in place.
@@ -832,7 +745,7 @@ describe('PrioritiesTab', () => {
     })
   })
 
-  describe('PrioritiesTab status tab', () => {
+  describe('status tab', () => {
     const B = { number: 2, state: 'open', title: 'Beta', url: 'u-m2' }
     const mk = (n: number, milestone?: typeof M) => ({
       number: n, title: `t${n}`, url: `u${n}`, status: 'To do', labels: [], open_question: false, open_pr: false, blocked_by: null, ...(milestone ? { milestone } : {}),
@@ -861,40 +774,32 @@ describe('PrioritiesTab', () => {
 
     it('the Status tab opens the kanban and counts open issues in view', async () => {
       await open()
-      expect(tabCount()).toBe('4')
-      expect(cards()).toHaveLength(4)
+      expect(tabCount()).toBe('3')
+      expect(cards()).toHaveLength(3)
     })
 
-    it('has a chip per open milestone plus Without milestone, all on', async () => {
+    it('has a chip per open milestone of the repo plus Without milestone, all on', async () => {
       await open()
-      for (const name of ['a/x · Alpha', 'a/y · Beta', 'Without milestone']) {
-        expect(chips().getByRole('button', { name }).getAttribute('aria-pressed')).toBe('true')
-      }
+      const names = chips().getAllByRole('button').map((b) => b.textContent)
+      expect(names).toEqual(['Alpha', 'Without milestone'])
+      for (const name of names) expect(chips().getByRole('button', { name: name! }).getAttribute('aria-pressed')).toBe('true')
     })
 
     it('a chip off hides its cards, updates the number and stores the hidden milestones', async () => {
       await open()
-      fireEvent.click(chips().getByRole('button', { name: 'a/x · Alpha' }))
-      expect(cards()).toEqual(['3', '4'])
-      expect(tabCount()).toBe('2')
+      fireEvent.click(chips().getByRole('button', { name: 'Alpha' }))
+      expect(cards()).toEqual(['3'])
+      expect(tabCount()).toBe('1')
       expect(stored().hiddenMilestones).toEqual(['a/x#m1'])
     })
 
-    it('a repo chip off hides that repo cards and updates the number', async () => {
-      await open()
-      fireEvent.click(screen.getByRole('button', { name: 'a/y' }))
-      expect(cards()).not.toContain('4')
-      expect(tabCount()).toBe('3')
-    })
-
     it('restores a stored key of an existing milestone', async () => {
-      localStorage.setItem('lighthouse.priorities', JSON.stringify({ view: 'status', hiddenMilestones: ['a/x#m1', 'backlog'] }))
+      localStorage.setItem('lighthouse.priorities', JSON.stringify({ view: 'status', hiddenMilestones: ['a/x#m1'] }))
       stub(() => json(DATA))
       renderTab()
       await screen.findByTestId('view-status')
-      expect(cards()).toEqual(['4'])
-      expect(chips().getByRole('button', { name: 'a/y · Beta' }).getAttribute('aria-pressed')).toBe('true')
-      expect(chips().getByRole('button', { name: 'a/x · Alpha' }).getAttribute('aria-pressed')).toBe('false')
+      expect(cards()).toEqual(['3'])
+      expect(chips().getByRole('button', { name: 'Alpha' }).getAttribute('aria-pressed')).toBe('false')
     })
 
     it('ignores a stored key of a milestone that no longer exists', async () => {
@@ -902,31 +807,18 @@ describe('PrioritiesTab', () => {
       stub(() => json(DATA))
       renderTab()
       await screen.findByTestId('view-status')
-      expect(cards()).toHaveLength(4)
+      expect(cards()).toHaveLength(3)
     })
 
-    it('a hidden repo keeps its milestone choice: only keys of the repo in the answer change', async () => {
-      const fetch = await open()
-      fireEvent.click(screen.getByRole('button', { name: 'a/y' }))
-      // The answer without a/y is in: the chip of a/x has lost its repo prefix.
-      fireEvent.click(await chips().findByRole('button', { name: 'Alpha' }))
-      expect(fetch.mock.calls.map((c) => c[0])).toContain('/api/priorities?hidden=a%2Fy')
-      expect(stored().hiddenMilestones).toEqual(['a/x#m1'])
-      fireEvent.click(screen.getByRole('button', { name: 'a/y' }))
-      expect((await chips().findByRole('button', { name: 'a/y · Beta' })).getAttribute('aria-pressed')).toBe('true')
-      expect(cards()).toEqual(['3', '4'])
-    })
-
-    it('keeps a stored key of a repo outside the answer when a milestone in view is switched', async () => {
+    it('keeps a stored key of another repo when a milestone in view is switched', async () => {
       localStorage.setItem('lighthouse.priorities', JSON.stringify({ view: 'status', hiddenMilestones: ['a/y#m2'] }))
-      localStorage.setItem('lighthouse.repos', JSON.stringify({ hidden: ['a/y'] }))
       stub(() => json(DATA))
       renderTab()
       await screen.findByTestId('view-status')
+      // The answer without a/y is in once only the repo in view is left.
+      await waitFor(() => expect(cards()).toHaveLength(3))
       fireEvent.click(chips().getByRole('button', { name: 'Alpha' }))
       expect(stored().hiddenMilestones).toEqual(['a/y#m2', 'a/x#m1'])
-      fireEvent.click(screen.getByRole('button', { name: 'a/y' }))
-      expect((await chips().findByRole('button', { name: 'a/y · Beta' })).getAttribute('aria-pressed')).toBe('false')
     })
 
     it('a milestone that appears later starts on', async () => {
@@ -938,15 +830,15 @@ describe('PrioritiesTab', () => {
       const gamma = { number: 3, title: 'Gamma', url: 'u-m3', description: '', done: 0, open: 1 }
       body = { ...DATA, repos: [{ ...DATA.repos[0], milestones: [...DATA.repos[0].milestones, gamma] }, DATA.repos[1]] }
       await act(() => client.refetchQueries())
-      expect((await chips().findByRole('button', { name: 'a/x · Gamma' })).getAttribute('aria-pressed')).toBe('true')
-      expect(chips().getByRole('button', { name: 'a/x · Alpha' }).getAttribute('aria-pressed')).toBe('false')
+      expect((await chips().findByRole('button', { name: 'Gamma' })).getAttribute('aria-pressed')).toBe('true')
+      expect(chips().getByRole('button', { name: 'Alpha' }).getAttribute('aria-pressed')).toBe('false')
     })
 
     it('stores an empty list again when every milestone is switched back on', async () => {
       await open()
-      fireEvent.click(chips().getByRole('button', { name: 'a/x · Alpha' }))
+      fireEvent.click(chips().getByRole('button', { name: 'Alpha' }))
       expect(stored().hiddenMilestones).toEqual(['a/x#m1'])
-      fireEvent.click(chips().getByRole('button', { name: 'a/x · Alpha' }))
+      fireEvent.click(chips().getByRole('button', { name: 'Alpha' }))
       expect(stored().hiddenMilestones).toEqual([])
     })
 
@@ -989,20 +881,11 @@ describe('PrioritiesTab', () => {
       expect(stored().hiddenMilestones).toEqual([])
     })
 
-    it('Select none in the dropdown leaves the choices of a hidden repo alone', async () => {
-      const data = { ...MANY, repos: [...MANY.repos, { slug: 'a/y', issues: [mk(4, B)], milestones: [{ number: 2, title: 'Beta', url: 'u-m2', description: '', done: 0, open: 1 }] }] }
-      stub(() => json(data))
-      renderTab()
-      await screen.findByTestId('view-deps')
-      fireEvent.click(tab())
-      await screen.findByTestId('view-status')
-      fireEvent.click(screen.getByRole('button', { name: 'a/y' }))
-      // The answer without a/y is in once its milestone has left the menu.
-      fireEvent.click(await screen.findByRole('button', { name: 'Milestone filter All (7)' }))
-      fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Select none' }))
-      expect(stored().hiddenMilestones).toEqual(['a/x#m1', 'a/x#m2', 'a/x#m3', 'a/x#m4', 'a/x#m5', 'a/x#m6', 'backlog'])
-      fireEvent.click(screen.getByRole('button', { name: 'a/y' }))
-      await waitFor(() => expect(cards()).toEqual(['4']))
+    it('Select none in the dropdown leaves the choices of another repo alone', async () => {
+      localStorage.setItem('lighthouse.priorities', JSON.stringify({ hiddenMilestones: ['a/y#m2'] }))
+      const menu = await openMenu()
+      fireEvent.click(within(menu).getByRole('menuitem', { name: 'Select none' }))
+      expect(stored().hiddenMilestones).toEqual(['a/y#m2', 'a/x#m1', 'a/x#m2', 'a/x#m3', 'a/x#m4', 'a/x#m5', 'a/x#m6', 'backlog'])
     })
 
     it('a checkbox in the milestone dropdown hides only that milestone', async () => {
@@ -1023,31 +906,31 @@ describe('PrioritiesTab', () => {
     it('a milestone filter choice on Dependencies holds on Status and the other way round, and survives a remount', async () => {
       await open()
       fireEvent.click(screen.getByRole('button', { name: /^Dependencies/ }))
-      fireEvent.click(chips().getByRole('button', { name: 'a/x · Alpha' }))
+      fireEvent.click(chips().getByRole('button', { name: 'Alpha' }))
       expect(stored().hiddenMilestones).toEqual(['a/x#m1'])
       fireEvent.click(tab())
-      expect(cards()).toEqual(['3', '4'])
-      fireEvent.click(chips().getByRole('button', { name: 'a/y · Beta' }))
+      expect(cards()).toEqual(['3'])
+      fireEvent.click(chips().getByRole('button', { name: 'Without milestone' }))
       fireEvent.click(screen.getByRole('button', { name: /^Dependencies/ }))
-      expect(chips().getByRole('button', { name: 'a/x · Alpha' }).getAttribute('aria-pressed')).toBe('false')
-      expect(chips().getByRole('button', { name: 'a/y · Beta' }).getAttribute('aria-pressed')).toBe('false')
+      expect(chips().getByRole('button', { name: 'Alpha' }).getAttribute('aria-pressed')).toBe('false')
+      expect(chips().getByRole('button', { name: 'Without milestone' }).getAttribute('aria-pressed')).toBe('false')
       cleanup()
       stub(() => json(DATA))
       renderTab()
       await screen.findByTestId('view-deps')
-      expect(chips().getByRole('button', { name: 'a/x · Alpha' }).getAttribute('aria-pressed')).toBe('false')
-      expect(chips().getByRole('button', { name: 'Without milestone' }).getAttribute('aria-pressed')).toBe('true')
+      expect(chips().getByRole('button', { name: 'Alpha' }).getAttribute('aria-pressed')).toBe('false')
+      expect(chips().getByRole('button', { name: 'Without milestone' }).getAttribute('aria-pressed')).toBe('false')
     })
 
     it('the milestone filter narrows the tab count, also for Without milestone', async () => {
       await open()
       fireEvent.click(screen.getByRole('button', { name: /^Dependencies/ }))
       const depsCount = () => screen.getByRole('button', { name: /^Dependencies/ }).querySelector('span')?.textContent
-      expect(depsCount()).toBe('4')
-      fireEvent.click(chips().getByRole('button', { name: 'a/x · Alpha' }))
-      expect(depsCount()).toBe('2')
-      fireEvent.click(chips().getByRole('button', { name: 'Without milestone' }))
+      expect(depsCount()).toBe('3')
+      fireEvent.click(chips().getByRole('button', { name: 'Alpha' }))
       expect(depsCount()).toBe('1')
+      fireEvent.click(chips().getByRole('button', { name: 'Without milestone' }))
+      expect(depsCount()).toBe('0')
     })
   })
 })
@@ -1193,7 +1076,7 @@ describe('PrioritiesTab search in the views', () => {
     for (const view of [/^Dependencies/, /^Milestones/, /^Status/]) {
       show(view)
       type('zzz')
-      expect(screen.getByText(/Nothing found for "zzz" in a\/x, a\/y/)).toBeTruthy()
+      expect(screen.getByText(/Nothing found for "zzz" in a\/x\./)).toBeTruthy()
       expect(screen.queryByTestId(/^view-/)).toBeNull()
       type('')
       expect(screen.getByTestId(/^view-/)).toBeTruthy()

@@ -112,12 +112,34 @@ type bullet struct {
 }
 
 func (d doc) bullets(from, to int) []bullet {
+	return d.items(from, to, func(l string) (string, bool) { return strings.CutPrefix(l, "- ") })
+}
+
+// numbered is the top-level "1. " lines of the lines from..to with their continuation lines.
+func (d doc) numbered(from, to int) []bullet {
+	return d.items(from, to, func(l string) (string, bool) {
+		i := 0
+		for i < len(l) && l[i] >= '0' && l[i] <= '9' {
+			i++
+		}
+		if i == 0 || !strings.HasPrefix(l[i:], ". ") {
+			return "", false
+		}
+		return l[i+2:], true
+	})
+}
+
+// items collects the lines that start a list item (start says so and returns the text after the
+// marker) with their continuation lines; a blank line or a heading closes the open item.
+func (d doc) items(from, to int, start func(string) (string, bool)) []bullet {
 	var bs []bullet
 	for n := from; n <= to; n++ {
 		l := d.lines[n-1]
+		if text, ok := start(l); ok {
+			bs = append(bs, bullet{n, text})
+			continue
+		}
 		switch {
-		case strings.HasPrefix(l, "- "):
-			bs = append(bs, bullet{n, l[2:]})
 		case strings.TrimSpace(l) == "" || strings.HasPrefix(l, "#"):
 			bs = append(bs, bullet{}) // closes the open bullet
 		case len(bs) > 0 && bs[len(bs)-1].line != 0:
@@ -154,11 +176,12 @@ func readDoc(root, rel string) (doc, error) {
 }
 
 // repoPaths is the part of lighthouse.toml this package reads: [paths], [labels] area_prefix and
-// [project] language. Nothing of [forge] is needed.
+// [project] language, and [forge] default_branch.
 type repoPaths struct {
 	Language string
 	Paths    struct{ Labels, Tenets, Areas, Strategy, TasteStrategy, ContextStrategy string }
 	Labels   struct{ AreaPrefix string }
+	Forge    struct{ DefaultBranch string }
 }
 
 // readPaths decodes lighthouse.toml of root; a missing file is an empty config.
@@ -178,6 +201,9 @@ func readPaths(root string) (repoPaths, error) {
 		Labels struct {
 			AreaPrefix string `toml:"area_prefix"`
 		} `toml:"labels"`
+		Forge struct {
+			DefaultBranch string `toml:"default_branch"`
+		} `toml:"forge"`
 	}
 	var out repoPaths
 	if _, err := toml.DecodeFile(filepath.Join(root, "lighthouse.toml"), &raw); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -190,6 +216,7 @@ func readPaths(root string) (repoPaths, error) {
 	out.Paths.Labels, out.Paths.Tenets, out.Paths.Areas, out.Paths.Strategy = raw.Paths.Labels, raw.Paths.Tenets, raw.Paths.Areas, raw.Paths.Strategy
 	out.Paths.TasteStrategy, out.Paths.ContextStrategy = raw.Paths.TasteStrategy, raw.Paths.ContextStrategy
 	out.Labels.AreaPrefix = raw.Labels.AreaPrefix
+	out.Forge.DefaultBranch = raw.Forge.DefaultBranch
 	return out, nil
 }
 

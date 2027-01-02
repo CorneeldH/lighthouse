@@ -19,14 +19,10 @@ interface ToolbarProps {
   view: ViewId
   onView: (v: ViewId) => void
   counts: Record<ViewId, number>
-  repos: string[]
-  selected: Set<string>
-  onToggleRepo: (slug: string) => void
-  // Every option of a filter on (true) or off (false): Select all and Select none of its dropdown.
-  onAllRepos: (on: boolean) => void
   milestoneChips: MilestoneChip[]
   milestoneSelected: ReadonlySet<string>
   onToggleMilestone: (key: string) => void
+  // Every option of a filter on (true) or off (false): Select all and Select none of its dropdown.
   onAllMilestones: (on: boolean) => void
   msOrder: 'computed' | 'priority'
   onMsOrder: (o: 'computed' | 'priority') => void
@@ -84,7 +80,7 @@ const SORTS: Array<{ id: DepsOrder; label: string }> = [
 // Written out in full: Tailwind only generates classes it finds whole in the source (UI-11: hover,
 // selected and focus-visible come from the global ring). Each group has its own look, so the
 // reader sees three kinds of control: the view is a tab with an underline, the order a filled
-// segment in an outlined track, a repo or milestone a filter (chips, or a dropdown past UI-31).
+// segment in an outlined track, a milestone a filter (chips, or a dropdown past UI-31).
 function viewClass(on: boolean): string {
   return on
     ? '-mb-px inline-flex min-h-9 items-center gap-2 border-b-2 border-primary px-3 text-sm font-semibold text-on-surface pointer-coarse:min-h-11'
@@ -119,10 +115,6 @@ export function Toolbar({
   view,
   onView,
   counts,
-  repos,
-  selected,
-  onToggleRepo,
-  onAllRepos,
   milestoneChips,
   milestoneSelected,
   onToggleMilestone,
@@ -168,15 +160,6 @@ export function Toolbar({
       </div>
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
         <SearchField value={search} onChange={onSearch} onEscape={onSearchEscape} />
-        <MultiFilter
-          label="Repos"
-          options={repos.map((slug) => ({ key: slug, label: slug }))}
-          selected={selected}
-          onToggle={onToggleRepo}
-          onSelectAll={() => onAllRepos(true)}
-          onSelectNone={() => onAllRepos(false)}
-          nameSelected
-        />
         {view === 'deps' && milestoneFilter}
         {view === 'deps' && <Segments label="Sort" options={SORTS} value={depsOrder} onChange={onDepsOrder} />}
         {view === 'milestones' && <Segments label="Order" options={ORDERS} value={msOrder} onChange={onMsOrder} />}

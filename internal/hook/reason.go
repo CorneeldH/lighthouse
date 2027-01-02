@@ -68,6 +68,18 @@ func declared(r Reason) bool {
 	return slices.Contains(reasons[r.Hook], r.ID)
 }
 
+// hasReasonTag reports whether s holds the tag of a declared reason.
+func hasReasonTag(s string) bool {
+	mu.Lock()
+	defer mu.Unlock()
+	for name, ids := range reasons {
+		if slices.ContainsFunc(ids, func(id string) bool { return strings.Contains(s, Reason{name, id}.Tag()) }) {
+			return true
+		}
+	}
+	return false
+}
+
 // Block is a blocking result (exit 2) whose first line starts with the tag of r. It panics when
 // r was not declared.
 func Block(r Reason, stderr string) Result {

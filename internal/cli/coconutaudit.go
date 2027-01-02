@@ -72,20 +72,25 @@ func newCoconutAuditCommandWith(open func(context.Context, string) (forge.Forge,
 	return usageExit(cmd)
 }
 
-// writeCoconutText renders the report as text: the period, a header, then one line per part with
-// kind, name, stand, ran, caught, tokens, cost and proposal; "-" for an empty value. The number of
-// candidates and the note of a part follow when it has them. The skill cost outside the parts,
-// its gaps and its limit close the report.
+// writeCoconutText renders the report as text: the period, since when gate runs are recorded, a
+// header, then one line per part with kind, name, stand, ran, caught, blocked, notices, duration
+// in ms, tokens, cost and proposal; "-" for an empty value. An unmeasured ran is followed by its
+// reason. The number of candidates and the note of a part follow when it has them. The skill cost
+// outside the parts, its gaps and its limit close the report.
 func writeCoconutText(out io.Writer, rep coconut.Report) {
 	if rep.Unmeasured != "" {
 		_, _ = fmt.Fprintf(out, "not measured: %s\n", rep.Unmeasured)
 		return
 	}
 	_, _ = fmt.Fprintf(out, "coconut audit since %s (%d measured days)\n", dayOf(rep.Since), rep.MeasuredDays)
-	_, _ = fmt.Fprintln(out, "kind  name  stand  ran  caught  tokens  cost  proposal")
+	if rep.RunsRecordedSince != "" {
+		_, _ = fmt.Fprintf(out, "gate runs recorded since %s\n", dayOf(rep.RunsRecordedSince))
+	}
+	_, _ = fmt.Fprintln(out, "kind  name  stand  ran  caught  blocked  notices  ms  tokens  cost  proposal")
 	for _, p := range rep.Parts {
-		_, _ = fmt.Fprintf(out, "%s  %s  %s  %s  %s  %s  %s%s\n", p.Kind, p.Name, orDash(p.Stand),
-			measureText(p.Ran), measureText(p.Caught), skillCostText(p.SkillCost), orDash(p.Proposal), partSuffix(p))
+		_, _ = fmt.Fprintf(out, "%s  %s  %s  %s  %s  %s  %s  %s  %s  %s%s\n", p.Kind, p.Name, orDash(p.Stand),
+			ranText(p.Ran), measureText(p.Caught), measureText(p.Blocked), measureText(p.Notices), measureText(p.Cost),
+			skillCostText(p.SkillCost), orDash(p.Proposal), partSuffix(p))
 	}
 	writeSkillCostTotals(out, rep)
 }
@@ -137,6 +142,14 @@ func partSuffix(p coconut.Part) string {
 		suffix += "  (" + p.Note + ")"
 	}
 	return suffix
+}
+
+// ranText is measureText of m, with the reason when it has one.
+func ranText(m coconut.Measure) string {
+	if m.Unmeasured == "" {
+		return measureText(m)
+	}
+	return measureText(m) + " (" + m.Unmeasured + ")"
 }
 
 // measureText is the value of m, or "not measured" when it has none.

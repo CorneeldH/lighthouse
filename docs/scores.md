@@ -189,7 +189,7 @@ De fixture van de client (`internal/agentsview/testdata/sessions_signals.json`) 
 
 ## De score `recovered.label` (#829)
 
-De heuristiek *Recovered* ([telemetry-ui.md](telemetry-ui.md)) telt herstel na een merge uit commits, bug-issues en heropeningen. `recovered.label` is het oordeel van een beoordelaar over dezelfde vraag, om die heuristiek te toetsen. `0054_recovery_validation.sql` registreert de naam (categorisch, dimensie `none`, onderwerpsoort `pr`) en maakt de tabellen voor de steekproef.
+De heuristiek *Recovered* ([telemetry-ui.md](telemetry-ui.md)) telt herstel na een merge uit commits, bug-issues en heropeningen. `recovered.label` is het oordeel van een beoordelaar over dezelfde vraag, om die heuristiek te toetsen. `0055_recovery_validation.sql` registreert de naam (categorisch, dimensie `none`, onderwerpsoort `pr`) en maakt de tabellen voor de steekproef.
 
 **Definitie.** Een herstel is een wijziging na de merge die nodig was omdat de gemergede PR iets fout deed of kapotmaakte. Gewoon vervolgwerk in hetzelfde bestand telt niet. De beoordelaar kijkt naar hetzelfde venster als de heuristiek, `(merged_at, merged_at + 7 dagen]`, zodat de overeenstemming niet de vensterlengte meet.
 

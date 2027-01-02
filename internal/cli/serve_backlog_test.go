@@ -253,7 +253,7 @@ func startBacklogServe(t *testing.T, ctx context.Context, dbPath, root string, e
 	done := make(chan error, 1)
 	go func() {
 		done <- serve(ctx, "127.0.0.1:0", dbPath, serveForge{sources: backlogSources(&readOnlyForge{})}, server.RunsMeta{},
-			brakeSettings{}, nil, nil, hostconfig.Hub{}, map[string]string{backlogSlug: root}, time.Hour, server.PrioritiesInterval, errOut)
+			brakeSettings{}, nil, nil, hostconfig.Hub{}, map[string]string{backlogSlug: root}, nil, time.Hour, server.PrioritiesInterval, errOut)
 	}()
 	return waitListening(t, errOut.buf, done), done
 }

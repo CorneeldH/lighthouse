@@ -108,7 +108,9 @@ func Names() []string {
 // Run runs hook name and returns the exit code. A result with code 0 gets the version and
 // build notices added, once per session; a blocking result gets none, so the notice is not
 // spent on a message the user reads next to a block, and a nested call gets none either.
-func Run(ctx context.Context, name, stand string, in io.Reader, out, errOut io.Writer, env Env) int {
+// Every run of a known hook that is not switched off leaves one line in the run logbook,
+// written after the output.
+func Run(ctx context.Context, name, stand string, in io.Reader, out, errOut io.Writer, env Env) (code int) {
 	mu.Lock()
 	f, ok := registry[name]
 	mu.Unlock()
@@ -116,6 +118,16 @@ func Run(ctx context.Context, name, stand string, in io.Reader, out, errOut io.W
 		_, _ = fmt.Fprintf(errOut, "COULD NOT CHECK: unknown hook %s — %s\n", name, remedy(env))
 		return ExitUnknown
 	}
+	// A run that ends before the hook has a result did not check.
+	start, outcome, off := time.Now(), levellog.OutcomeCNC, false
+	defer func() {
+		if !off {
+			if code == ExitUnknown {
+				outcome = levellog.OutcomeCNC
+			}
+			recordRun(env, name, start, outcome)
+		}
+	}()
 	if !slices.Contains(levels.BaseHooks, name) {
 		if env.LevelErr != nil {
 			_, _ = fmt.Fprintf(errOut, "COULD NOT CHECK: %s: components.toml cannot be read: %v\n", name, env.LevelErr)
@@ -123,9 +135,10 @@ func Run(ctx context.Context, name, stand string, in io.Reader, out, errOut io.W
 		}
 		switch env.Level.Stand(name) {
 		case levels.StandOff:
+			off = true
 			return 0 // a stale registration of a switched-off hook
 		case levels.StandLog:
-			runLogged(ctx, name, f, stand, in, env)
+			outcome = outcomeOf(runLogged(ctx, name, f, stand, in, env))
 			return 0
 		}
 	}
@@ -139,6 +152,7 @@ func Run(ctx context.Context, name, stand string, in io.Reader, out, errOut io.W
 	_ = json.Unmarshal(raw, &p)
 
 	res, ok := invoke(ctx, name, f, env.Root, stand, p, errOut)
+	outcome = outcomeOf(res, ok)
 	if !ok {
 		return ExitUnknown
 	}
@@ -167,23 +181,25 @@ func Run(ctx context.Context, name, stand string, in io.Reader, out, errOut io.W
 // runLogged runs a hook on stand log: nothing is printed and the exit code is the caller's 0.
 // What the hook would have said (a block, a message, a crash) becomes one logbook line, so the
 // level can be judged by how often it would have fired. A failing logbook changes nothing.
-func runLogged(ctx context.Context, name string, f Func, stand string, in io.Reader, env Env) {
+// It returns what invoke returned, not ok also when stdin cannot be read.
+func runLogged(ctx context.Context, name string, f Func, stand string, in io.Reader, env Env) (Result, bool) {
 	var note bytes.Buffer
 	raw, err := io.ReadAll(in)
 	if err != nil {
 		appendLog(env, name, fmt.Sprintf("reading stdin: %v", err))
-		return
+		return Result{}, false
 	}
 	p := Payload{Raw: raw}
 	_ = json.Unmarshal(raw, &p)
 	res, ok := invoke(ctx, name, f, env.Root, stand, p, &note)
 	if !ok {
 		appendLog(env, name, firstLine(note.String()))
-		return
+		return res, false
 	}
 	for _, line := range logbookLines(res) {
 		appendLog(env, name, line)
 	}
+	return res, true
 }
 
 // logbookLines are the logbook lines of a finished hook: its LogLines (blank ones skipped), or

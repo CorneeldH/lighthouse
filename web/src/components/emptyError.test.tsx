@@ -236,7 +236,7 @@ describe('tabs [UI-16]', () => {
     renderApp('#priorities')
     await screen.findByText(/Nothing found for/)
     const panel = region('Priorities')
-    expectEmptyState(panel, { what: /Nothing found for "a&b c" in a\/x, a\/y/, next: /Closed issues and repos switched off are not searched/ })
+    expectEmptyState(panel, { what: /Nothing found for "a&b c" in a\/x/, next: /Closed issues and other repos are not searched/ })
     const links = within(panel).getAllByRole('link', { name: /on the forge/ })
     expect(links.map((a) => a.getAttribute('href'))).toEqual(['https://forge/a/x/issues?q=a%26b%20c'])
     expect(links[0]?.getAttribute('target')).toBe('_blank')
@@ -276,18 +276,8 @@ describe('tabs [UI-16]', () => {
     }
   })
 
-  it('Priorities: no repo selected says how to pick one', async () => {
-    stubOneRepo()
-    localStorage.setItem('lighthouse.priorities', JSON.stringify({ view: 'status' }))
-    localStorage.setItem('lighthouse.repos', JSON.stringify({ hidden: ['a/x'] }))
-    renderApp('#priorities')
-    await screen.findByText('No repo selected.')
-    expectEmptyState(region('Priorities'), { what: /No repo selected/, next: /Pick a repo in the toolbar/ })
-    localStorage.clear()
-  })
-
   it.each([
-    ['deps', /No open issues in view/, /Open an issue on the forge, or widen the repo or milestone filter/],
+    ['deps', /No open issues in view/, /Open an issue on the forge, or widen the milestone filter/],
     ['milestones', /No open milestones/, /Create a milestone on the forge/],
     ['status', /No issues\./, /by setting its status on the board/],
   ])('Priorities: the empty %s view says what belongs there and the next step', async (view, what, next) => {

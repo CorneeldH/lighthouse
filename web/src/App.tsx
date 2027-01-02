@@ -2,7 +2,7 @@ import { Header } from '@/components/Header'
 import { InboxTab } from '@/components/inbox/InboxTab'
 import { SettingsBar } from '@/components/SettingsBar'
 import { SteerTab } from '@/components/steer/SteerTab'
-import { PrioritiesTab } from '@/components/priorities/PrioritiesTab'
+import { IntentTab } from '@/components/intent/IntentTab'
 import { TelemetryTab } from '@/components/telemetry/TelemetryTab'
 import { TabErrorBoundary } from '@/components/TabErrorBoundary'
 import { Tabs, useHashTab } from '@/components/Tabs'
@@ -19,8 +19,8 @@ export default function App() {
       <TabErrorBoundary key={tab}>
         {tab === 'inbox' ? (
           <InboxTab />
-        ) : tab === 'priorities' ? (
-          <PrioritiesTab />
+        ) : tab === 'intent' ? (
+          <IntentTab />
         ) : tab === 'steer' ? (
           <SteerTab />
         ) : (

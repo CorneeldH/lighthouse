@@ -36,10 +36,10 @@ func vsUsage(prefix string) func(cmd *cobra.Command, msg string) error {
 func newVulnScanCommand() *cobra.Command { return newVulnScanCommandWith(vulnscan.DefaultDeps()) }
 
 func newVulnScanCommandWith(deps vulnscan.Deps) *cobra.Command {
-	usage := vsUsage("vuln-scan")
+	usage := vsUsage(gateVulnScan)
 	cmd := scanGateCommand(&cobra.Command{
 		Annotations: agentNotes(annJSON, whyParentJSON, annExample, whyParentExample),
-		Use:         "vuln-scan",
+		Use:         gateVulnScan,
 		Short:       "Block a push or a CI run that adds a vulnerable dependency",
 		Hidden:      true,
 		Long:        "Exit: 0 go on | 10 blocked (a new advisory, or COULD NOT CHECK).",
@@ -75,15 +75,16 @@ func newVulnScanPrePushCommand(deps vulnscan.Deps) *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return scanGateRun(cmd, vsCouldNotCheck("pre-push"), func(in io.Reader, errOut io.Writer) (int, error) {
-				return vulnPrePush(cmd.Context(), deps, args[0], in, errOut)
+			rec := newGateRecorder(gateVulnScan, vulnscan.Blocked)
+			return scanGateRun(cmd, vsCouldNotCheck("pre-push"), rec, func(in io.Reader, errOut io.Writer) (int, error) {
+				return vulnPrePush(cmd.Context(), deps, rec, args[0], in, errOut)
 			})
 		},
 	}, usage)
 }
 
 func newVulnScanRangeCommand(deps vulnscan.Deps) *cobra.Command {
-	usage := vsUsage("vuln-scan")
+	usage := vsUsage(gateVulnScan)
 	var acceptRef string
 	cmd := scanGateCommand(&cobra.Command{
 		Annotations: agentNotes(annJSON, "a CI step: the job reads the exit code and the report is for the log", annExit, whyParentExit),
@@ -100,7 +101,7 @@ func newVulnScanRangeCommand(deps vulnscan.Deps) *cobra.Command {
 			if acceptRef == "" {
 				return usage(cmd, "range needs --accept-ref <ref>, the tip of the default branch, never <base>")
 			}
-			return scanGateRun(cmd, vsCouldNotCheck("vuln-scan"), func(_ io.Reader, errOut io.Writer) (int, error) {
+			return scanGateRun(cmd, vsCouldNotCheck(gateVulnScan), nil, func(_ io.Reader, errOut io.Writer) (int, error) {
 				return vulnRange(cmd.Context(), deps, args[0], args[1], acceptRef, errOut)
 			})
 		},
@@ -111,7 +112,7 @@ func newVulnScanRangeCommand(deps vulnscan.Deps) *cobra.Command {
 
 // vulnPrePush scans what each ref line of a push adds; the accept list comes from <remote>/<default branch>. A
 // <remote> that git gives as a URL becomes the named remote with that URL.
-func vulnPrePush(ctx context.Context, deps vulnscan.Deps, remote string, in io.Reader, errOut io.Writer) (int, error) {
+func vulnPrePush(ctx context.Context, deps vulnscan.Deps, rec *gateRecorder, remote string, in io.Reader, errOut io.Writer) (int, error) {
 	toplevel, on, err := vsToplevel()
 	if err != nil {
 		return 0, err
@@ -122,6 +123,7 @@ func vulnPrePush(ctx context.Context, deps vulnscan.Deps, remote string, in io.R
 	}
 	acceptRef := vsRemoteName(toplevel, remote) + "/" + def
 	if !on && !vulnscan.OnAt(toplevel, acceptRef) {
+		rec.off()
 		return 0, nil
 	}
 	lines, err := secretscan.ParseRefLines(in)
@@ -247,7 +249,7 @@ func vsToplevel() (string, bool, error) {
 	if err != nil {
 		return "", false, err
 	}
-	return toplevel, installed.Stand("vuln-scan") != levels.StandOff, nil
+	return toplevel, installed.Stand(gateVulnScan) != levels.StandOff, nil
 }
 
 func vsDefaultBranch() (string, error) {
