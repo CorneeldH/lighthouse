@@ -170,6 +170,7 @@
                 "internal/cli/planreviewrecord.go",
                 "internal/cli/pushworkflows.go",
                 "internal/cli/reviewindex.go",
+                "internal/cli/reviewrun.go",
                 "internal/cli/roborev.go",
                 "internal/cli/scheduled.go",
                 "internal/cli/sensitive_refs.go",
