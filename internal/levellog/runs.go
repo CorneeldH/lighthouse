@@ -1,0 +1,75 @@
+package levellog
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// Outcome is how one gate run ended.
+type Outcome string
+
+// The outcomes of a gate run.
+const (
+	OutcomePassed  Outcome = "passed"
+	OutcomeNotice  Outcome = "notice"
+	OutcomeBlocked Outcome = "blocked"
+	OutcomeCNC     Outcome = "cnc"
+)
+
+// RunEntry is one line of the run logbook: one run of a gate. It holds no command, path or
+// session text.
+type RunEntry struct {
+	Gate       string    `json:"gate"`
+	At         time.Time `json:"at"`
+	DurationMS int64     `json:"duration_ms"`
+	Outcome    Outcome   `json:"outcome"`
+	ID         string    `json:"id"`
+}
+
+// RunsFileName is the run logbook file inside the run directory of a controller run.
+const RunsFileName = "gate-runs.jsonl"
+
+// runsPath is the run logbook file of the repository root belongs to: next to the logbook of
+// logPath, with the same key.
+func runsPath(root string) (string, error) {
+	path, err := logPath(root)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSuffix(path, ".jsonl") + ".runs.jsonl", nil
+}
+
+// AppendRun writes one line to the run logbook of the repository at root. Any failure is
+// returned; the caller decides what it means.
+func AppendRun(root string, e RunEntry) error {
+	path, err := runsPath(root)
+	if err != nil {
+		return err
+	}
+	return AppendRunFile(path, e)
+}
+
+// AppendRunFile writes one run line to the file at path, creating its directory (0o700) and the
+// file. An empty ID is filled with 16 random hex characters. Any failure is returned.
+func AppendRunFile(path string, e RunEntry) error {
+	if e.ID == "" {
+		var id [8]byte
+		if _, err := rand.Read(id[:]); err != nil {
+			return err
+		}
+		e.ID = hex.EncodeToString(id[:])
+	}
+	data, err := json.Marshal(e)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	return appendLine(path, data)
+}
