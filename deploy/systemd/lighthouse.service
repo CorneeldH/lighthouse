@@ -29,6 +29,10 @@
 # its worktree.root, so add them in a drop-in (docs/install.md, "Let serve write the settings
 # round"). Without it serve answers 409 for that repository and logs it once.
 #
+# Why PrivateTmp and PATH: the settings round pushes its branch, and the pre-push hook of a repo
+# makes a temporary file (ProtectSystem=strict leaves the shared /tmp read-only) and calls
+# `lighthouse`, which lives in ~/.local/bin, not on the default PATH of a user service.
+#
 # Install (details in docs/install.md): first download the release binary into ~/.local/bin/lighthouse
 # (it carries the web UI), then fetch this unit for the same tag:
 #   mkdir -p ~/.config/systemd/user
@@ -53,6 +57,8 @@ Restart=on-failure
 RestartSec=5
 ProtectSystem=strict
 ProtectHome=read-only
+PrivateTmp=true
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 ReadWritePaths=-%h/.codex -%h/.codex-specreview -%h/.config/lighthouse
 NoNewPrivileges=true
 StandardOutput=journal

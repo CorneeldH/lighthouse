@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"syscall"
 )
 
 // checkWritable refuses a checkout that serve cannot write to: a fetch and `git worktree add`
@@ -17,6 +18,9 @@ func checkWritable(loc location) error {
 	dirs := []string{filepath.Join(loc.root, ".git"), nearestExisting(filepath.Dir(loc.lock))}
 	for _, dir := range dirs {
 		if err := probeWrite(dir); err != nil {
+			if !errors.Is(err, fs.ErrPermission) && !errors.Is(err, syscall.EROFS) {
+				return err // a full disk or an I/O error is no matter of ReadWritePaths=
+			}
 			var pe *fs.PathError
 			if errors.As(err, &pe) {
 				err = pe.Err // the reason alone: the probe file name is random
