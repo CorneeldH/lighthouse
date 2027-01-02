@@ -18,6 +18,11 @@ import (
 // Classification: this is a hook/gate change; the likely regression surface is the outcome a
 // run is recorded with, and a recorder that changes what the gate says.
 
+// saying is the output of a hook that reports message.
+func saying(message string) map[string]any {
+	return map[string]any{"systemMessage": message}
+}
+
 // red if a result lands in another outcome than decision D4 gives it.
 func TestOutcomeOf(t *testing.T) {
 	deny := map[string]any{"hookSpecificOutput": map[string]any{
@@ -33,7 +38,7 @@ func TestOutcomeOf(t *testing.T) {
 		want levellog.Outcome
 	}{
 		{"silent success", Result{}, true, levellog.OutcomePassed},
-		{"system message", Result{Output: map[string]any{"systemMessage": "hi"}}, true, levellog.OutcomeNotice},
+		{"system message", Result{Output: saying("hi")}, true, levellog.OutcomeNotice},
 		{"text", Result{Text: "hi"}, true, levellog.OutcomeNotice},
 		{"stderr with code 0", Result{Stderr: "hi"}, true, levellog.OutcomeNotice},
 		{"exit 2", Result{Code: 2, Stderr: "no"}, true, levellog.OutcomeBlocked},
@@ -42,7 +47,7 @@ func TestOutcomeOf(t *testing.T) {
 		{"panic", Result{}, false, levellog.OutcomeCNC},
 		{"exit 3", Result{Code: ExitUnknown}, true, levellog.OutcomeCNC},
 		{"CouldNotCheck", CouldNotCheck("COULD NOT CHECK: x"), true, levellog.OutcomeCNC},
-		{"systemMessage COULD NOT CHECK", Result{Output: map[string]any{"systemMessage": "a\nCOULD NOT CHECK: x"}}, true, levellog.OutcomeCNC},
+		{"systemMessage COULD NOT CHECK", Result{Output: saying("a\nCOULD NOT CHECK: x")}, true, levellog.OutcomeCNC},
 		{"text COULD NOT CHECK", Result{Text: "COULD NOT CHECK: x"}, true, levellog.OutcomeCNC},
 		{"deny reason COULD NOT CHECK", Result{Output: cncDeny}, true, levellog.OutcomeCNC},
 	}
@@ -113,7 +118,7 @@ func TestRunRecordsOutcomePerStandOn(t *testing.T) {
 		want levellog.Outcome
 	}{
 		{"rr-pass", returning(Result{}), levellog.OutcomePassed},
-		{"rr-notice", returning(Result{Output: map[string]any{"systemMessage": "hi"}}), levellog.OutcomeNotice},
+		{"rr-notice", returning(Result{Output: saying("hi")}), levellog.OutcomeNotice},
 		{"rr-block", returning(Result{Code: 2, Stderr: "no\n"}), levellog.OutcomeBlocked},
 		{"rr-panic", func(context.Context, string, string, Payload) Result { panic("kaput") }, levellog.OutcomeCNC},
 	}
@@ -192,7 +197,7 @@ func TestRunInControllerRunRecordsInRunDir(t *testing.T) {
 func TestFailingRecorderChangesNothing(t *testing.T) {
 	env := logEnv(t)
 	register(t, "rr-loud", returning(Result{
-		Code: 2, Stderr: "no\n", Output: map[string]any{"systemMessage": "hi"},
+		Code: 2, Stderr: "no\n", Output: saying("hi"),
 	}))
 	code, out, errOut := call(t, "rr-loud", "s", env)
 	blocked := filepath.Join(t.TempDir(), "file")

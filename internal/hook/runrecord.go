@@ -13,25 +13,33 @@ import (
 // notices of the runtime; ok is false for a hook that panicked. The order matters: a gate that
 // could not check may block, and still did not check.
 func outcomeOf(res Result, ok bool) levellog.Outcome {
-	message, _ := res.Output["systemMessage"].(string)
-	specific, _ := res.Output["hookSpecificOutput"].(map[string]any)
-	reason, _ := specific["permissionDecisionReason"].(string)
-	if !ok || res.Code == ExitUnknown {
-		return levellog.OutcomeCNC
-	}
-	for _, s := range []string{res.Stderr, res.Text, message, reason} {
-		if strings.Contains(s, couldNotCheck) {
-			return levellog.OutcomeCNC
-		}
-	}
 	switch {
-	case res.Code == 2,
-		res.Code == 0 && (specific["permissionDecision"] == "deny" || res.Output["decision"] == "block"):
+	case !ok || uncheckable(res):
+		return levellog.OutcomeCNC
+	case blocks(res):
 		return levellog.OutcomeBlocked
 	case res.Code == 0 && (len(res.Output) > 0 || res.Text != "" || res.Stderr != ""):
 		return levellog.OutcomeNotice
 	}
 	return levellog.OutcomePassed
+}
+
+// uncheckable reports whether res says that the hook could not check.
+func uncheckable(res Result) bool {
+	message, _ := res.Output["systemMessage"].(string)
+	specific, _ := res.Output["hookSpecificOutput"].(map[string]any)
+	reason, _ := specific["permissionDecisionReason"].(string)
+	said := strings.Join([]string{res.Stderr, res.Text, message, reason}, "\n")
+	return res.Code == ExitUnknown || strings.Contains(said, couldNotCheck)
+}
+
+// blocks reports whether res stops the harness: by its exit code, or by its output on exit 0.
+func blocks(res Result) bool {
+	if res.Code != 0 {
+		return res.Code == 2
+	}
+	specific, _ := res.Output["hookSpecificOutput"].(map[string]any)
+	return specific["permissionDecision"] == "deny" || res.Output["decision"] == "block"
 }
 
 // recordRun writes the run line of hook name that started at start. A failure changes nothing:
