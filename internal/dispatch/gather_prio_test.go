@@ -74,6 +74,7 @@ func prioComplete(f *prioFake) (Snapshot, error) {
 
 // The precheck runs on every tick, also a quiet one: it must not read the weights.
 func TestPrepareReadsNoPrioInputs(t *testing.T) {
+	t.Parallel()
 	f := prioBoard()
 	if _, err := Prepare(context.Background(), f, testRepo, nil, nil, nil, ToDoProbe{}); err != nil {
 		t.Fatalf("Prepare: %v", err)
@@ -84,6 +85,7 @@ func TestPrepareReadsNoPrioInputs(t *testing.T) {
 }
 
 func TestCompleteSetsPrioWeight(t *testing.T) {
+	t.Parallel()
 	f := prioBoard()
 	snap, err := prioComplete(f)
 	if err != nil {
@@ -102,6 +104,7 @@ func TestCompleteSetsPrioWeight(t *testing.T) {
 }
 
 func TestCompletePrioInputsErrorFails(t *testing.T) {
+	t.Parallel()
 	f := prioBoard()
 	boom := errors.New("boom")
 	f.err = boom
@@ -112,6 +115,7 @@ func TestCompletePrioInputsErrorFails(t *testing.T) {
 
 // A repo without items has nothing to order: Complete reads no weights.
 func TestCompleteWithoutItemsReadsNoPrioInputs(t *testing.T) {
+	t.Parallel()
 	f := prioBoard()
 	for i := range f.board {
 		f.board[i].Status = "Done"
@@ -125,6 +129,7 @@ func TestCompleteWithoutItemsReadsNoPrioInputs(t *testing.T) {
 }
 
 func TestWeights(t *testing.T) {
+	t.Parallel()
 	in := forge.PrioInputs{
 		Issues:     map[int]int{1: 10, 2: 20, 3: 0},
 		Milestones: []forge.Milestone{{Number: 10, Description: "Priority: 1"}, {Number: 20, Description: "Priority: 2"}, {Number: 30}},
@@ -139,6 +144,7 @@ func TestWeights(t *testing.T) {
 // The weight is derived from what the fingerprint already holds plus the milestones; it must not
 // make a quiet tick look changed.
 func TestFingerprintIgnoresPrioWeight(t *testing.T) {
+	t.Parallel()
 	a := Pre{Items: []Item{{Issue: 1, Status: "Controller"}}}
 	b := Pre{Items: []Item{{Issue: 1, Status: "Controller", PrioWeight: 7}}}
 	if Fingerprint(a) != Fingerprint(b) {
@@ -150,6 +156,7 @@ func TestFingerprintIgnoresPrioWeight(t *testing.T) {
 // repo's label name) from the board items to Weights: #2 carries it, #3 waits on #1 and #2, #4 on
 // #1, so #2 gets all of #3's value and #1 nothing of it (table of TestWeightsExternalTable).
 func TestCompleteWeightsStuckWork(t *testing.T) {
+	t.Parallel()
 	blocker := func(n int) forge.Blocker { return forge.Blocker{Repo: "o/r", Issue: n, State: "OPEN"} }
 	item := func(n int, labels []string, blockers ...forge.Blocker) forge.BoardItem {
 		return forge.BoardItem{ItemID: "I", Repo: "o/r", Issue: n, Title: "Issue", IssueState: "OPEN",
@@ -190,6 +197,7 @@ func TestCompleteWeightsStuckWork(t *testing.T) {
 // or RepoMilestones, sets OpenMilestone for an issue without an open milestone, or sets either
 // when the repo has no milestones.
 func TestCompleteSetsMilestoneFacts(t *testing.T) {
+	t.Parallel()
 	type facts struct{ open, repo bool }
 	read := func(f *prioFake) map[int]facts {
 		snap, err := prioComplete(f)

@@ -28,6 +28,7 @@ func openViewStore(t *testing.T) *store.Store {
 }
 
 func TestRunViews(t *testing.T) {
+	t.Parallel()
 	skipOnWindows(t, "the controller does not run on native Windows: ReadProgress takes POSIX plan paths only")
 	pre := Pre{
 		Items:  []Item{{Issue: 3, Title: "Drie"}, {Issue: 5, Title: "Vijf"}},
@@ -55,6 +56,7 @@ func TestRunViews(t *testing.T) {
 // #309: a forge stand done with background work or an open turn in the transcript is not done
 // for the tick (runCtx.done), so the view shows it as working.
 func TestRunViewsDoneWithWorkAfterStop(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name       string
 		transcript *workplace.Transcript
@@ -82,6 +84,7 @@ func TestRunViewsDoneWithWorkAfterStop(t *testing.T) {
 }
 
 func TestRunViewsUnmeasured(t *testing.T) {
+	t.Parallel()
 	got := RunViews(Pre{}, []runs.Brief{{ID: 1, Issue: 2}}, nil)
 	if len(got) != 1 || got[0].Stand != "" || got[0].State != "open" {
 		t.Errorf("RunViews = %+v, want one open view with stand \"\"", got)
@@ -91,6 +94,7 @@ func TestRunViewsUnmeasured(t *testing.T) {
 // #945: four done runs and no open or parked one give no Running runs card, so the issue is
 // not shown as running or waiting once it left Controller.
 func TestRunViewsNoRunNoView(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := openViewStore(t).DB
 	for _, key := range []string{"start:945", "answer:1", "answer:2", "handoff:3"} {
@@ -116,6 +120,7 @@ func TestRunViewsNoRunNoView(t *testing.T) {
 }
 
 func TestRunViewsOpenWinsOverParked(t *testing.T) {
+	t.Parallel()
 	got := RunViews(Pre{}, []runs.Brief{{ID: 1, Issue: 3}}, []runs.Brief{{ID: 2, Issue: 3}})
 	if len(got) != 1 || got[0].State != "open" {
 		t.Errorf("RunViews = %+v, want one open view", got)
@@ -123,6 +128,7 @@ func TestRunViewsOpenWinsOverParked(t *testing.T) {
 }
 
 func TestSaveRunViewRoundTrip(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openViewStore(t)
 	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.FixedZone("CET", 3600))
@@ -160,6 +166,7 @@ func TestSaveRunViewRoundTrip(t *testing.T) {
 }
 
 func TestSaveRunViewEmptyClears(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openViewStore(t)
 	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
@@ -176,6 +183,7 @@ func TestSaveRunViewEmptyClears(t *testing.T) {
 }
 
 func TestLoadViewDeferred(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openViewStore(t)
 	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
@@ -194,6 +202,7 @@ func TestLoadViewDeferred(t *testing.T) {
 }
 
 func TestLoadViewBadValue(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openViewStore(t)
 	if _, err := st.DB.ExecContext(ctx, `INSERT INTO tick_state (repo, kind, key, value, updated_at) VALUES ('o/a', 'run', '12', '{', '2026-11-01T12:00:00Z')`); err != nil {
@@ -208,6 +217,7 @@ func TestLoadViewBadValue(t *testing.T) {
 // AC 4 (#121): two open scheduled runs of one repo are two views, each with its schedule and no
 // issue or title, before the issue runs; a parked issue run still yields to its open one.
 func TestRunViewsScheduledRuns(t *testing.T) {
+	t.Parallel()
 	prAt := time.Date(2026, 11, 16, 4, 40, 0, 0, time.UTC)
 	pre := Pre{Items: []Item{{Issue: 3, Title: "Drie"}}, Stands: map[int64]workplace.Stand{21: workplace.Working}}
 	open := []runs.Brief{
@@ -233,6 +243,7 @@ func TestRunViewsScheduledRuns(t *testing.T) {
 // AC 4 (#121): SaveRunView keeps both open scheduled runs of one repo, under scheduled:<name>,
 // and LoadView returns them, the scheduled runs first and by name.
 func TestSaveRunViewScheduledRuns(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openViewStore(t)
 	now := time.Date(2026, 11, 16, 5, 0, 0, 0, time.UTC)
@@ -275,6 +286,7 @@ func TestSaveRunViewScheduledRuns(t *testing.T) {
 
 // A brake defer of a scheduled run is saved under scheduled:<name> and read back with its schedule.
 func TestLoadViewDeferredScheduled(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openViewStore(t)
 	now := time.Date(2026, 11, 16, 4, 0, 0, 0, time.UTC)
@@ -305,6 +317,7 @@ func TestLoadViewDeferredScheduled(t *testing.T) {
 // RunViews folds only issue runs: a parked scheduled run beside an open one of another schedule
 // stays a view of its own.
 func TestRunViewsFoldsOnlyIssueRuns(t *testing.T) {
+	t.Parallel()
 	got := RunViews(Pre{}, []runs.Brief{{ID: 1, Schedule: "a"}}, []runs.Brief{{ID: 2, Schedule: "b"}})
 	if len(got) != 2 || got[0].Schedule != "a" || got[0].State != "open" || got[1].Schedule != "b" || got[1].State != "parked" {
 		t.Errorf("RunViews = %+v, want a open and b parked", got)
@@ -312,6 +325,7 @@ func TestRunViewsFoldsOnlyIssueRuns(t *testing.T) {
 }
 
 func TestNewRunsDocNilListsAreEmpty(t *testing.T) {
+	t.Parallel()
 	b, err := json.Marshal(NewRunsDoc(nil, nil, nil, "", ""))
 	if err != nil {
 		t.Fatal(err)
@@ -323,6 +337,7 @@ func TestNewRunsDocNilListsAreEmpty(t *testing.T) {
 }
 
 func TestLoadRunsDocMatchesLoadView(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openViewStore(t)
 	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
@@ -365,6 +380,7 @@ func openBlocker(n int) []forge.Blocker {
 }
 
 func TestWaitingViews(t *testing.T) {
+	t.Parallel()
 	pre := waitingPre(
 		// parked by the tick: Controller, blocked_issue, an active blocker, no run
 		Item{Issue: 7, Title: "Parked", Status: "Controller", Labels: []string{"blocked_issue"}, BlockedBy: openBlocker(401)},
@@ -397,6 +413,7 @@ func TestWaitingViews(t *testing.T) {
 }
 
 func TestSaveWaitingReplacesRowsOfRepo(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openViewStore(t)
 	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.FixedZone("CET", 3600))
@@ -422,6 +439,7 @@ func TestSaveWaitingReplacesRowsOfRepo(t *testing.T) {
 }
 
 func TestSaveWaitingTwiceKeepsLastListAndOtherRepo(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openViewStore(t)
 	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
@@ -461,6 +479,7 @@ func waitingIssues(ws []WaitingView) []string {
 }
 
 func TestNewRunsDocCarriesWaiting(t *testing.T) {
+	t.Parallel()
 	b, err := json.Marshal(NewRunsDoc(nil, nil, nil, "", ""))
 	if err != nil {
 		t.Fatal(err)

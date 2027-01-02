@@ -69,6 +69,7 @@ func rowView(d decision.Decision) decision.Decision {
 // Besluit on the row, and resumes it on the place of the action with the agent's prompt. Red when
 // apply claims before the post, posts the Besluit twice, resumes unplaced or with the human's prompt.
 func TestQuestionRecommendedDecisionBeforeResume(t *testing.T) {
+	t.Parallel()
 	h, _ := questionHarness(t, VerdictRecommended, nil)
 	rowsAtPost := -1
 	h.poster(applyRepo).onPost = func() {
@@ -149,6 +150,7 @@ func checkAgentResume(t *testing.T, h *harness, a Action) {
 // resumes the session. Red when the row stays open (the answer's claim meets ErrClaimed), when
 // apply resumes, or when the verdict is not on the row.
 func TestQuestionHumanLeavesClosedRow(t *testing.T) {
+	t.Parallel()
 	h, _ := questionHarness(t, VerdictHuman, nil)
 	if _, err := Apply(context.Background(), h.env, []Action{questionAction()}); err != nil {
 		t.Fatalf("Apply: %v", err)
@@ -189,6 +191,7 @@ func checkHumanRow(t *testing.T, rows []runs.Row, want decision.Decision) {
 // human whose prose names the fault, the same line in the log, a closed decision row, no resume.
 // Red when apply resumes on a broken check, posts nothing, or hides the fault.
 func TestQuestionJudgeFaultIsHuman(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		judge func(*judgeCalls) func(context.Context, QuestionInput) (QuestionVerdict, error)
@@ -239,6 +242,7 @@ func checkFault(t *testing.T, h *harness, line, fault string) {
 // A Besluit the forge refuses claims nothing and resumes nothing, and the judge is asked once.
 // Red when apply claims before the post or asks the judge again within the apply.
 func TestQuestionDecisionPostFailsClaimsNothing(t *testing.T) {
+	t.Parallel()
 	for _, verdict := range []QuestionVerdict{VerdictRecommended, VerdictHuman} {
 		t.Run(string(verdict), func(t *testing.T) {
 			h, j := questionHarness(t, verdict, nil)
@@ -257,6 +261,7 @@ func TestQuestionDecisionPostFailsClaimsNothing(t *testing.T) {
 // of several spec chains the one with the highest version. Red when apply leaves one out, takes an
 // older version or an untrusted author's chain.
 func TestQuestionInputHasIssueSpecAndPlan(t *testing.T) {
+	t.Parallel()
 	h, j := questionHarness(t, VerdictHuman, nil)
 	p := h.poster(applyRepo)
 	p.issueBody = "the issue body"
@@ -283,6 +288,7 @@ func TestQuestionInputHasIssueSpecAndPlan(t *testing.T) {
 // An issue without a spec or plan chain gives the judge an empty Spec and Plan, no error; so does
 // a repo without a trust. Red when a missing chain fails the apply or keeps the judge away.
 func TestQuestionInputWithoutChains(t *testing.T) {
+	t.Parallel()
 	for _, trust := range []bool{true, false} {
 		h, j := questionHarness(t, VerdictHuman, nil)
 		h.poster(applyRepo).issueBody = "body"
@@ -315,6 +321,7 @@ func chainComment(t *testing.T, id int64, author, kind, file string, v int, cont
 // resumes. So two applies give one judge call and one Besluit. Red when the Besluit (or the
 // judge) comes before the busy check, so every busy tick posts another Besluit.
 func TestQuestionBusyPostsNoDecision(t *testing.T) {
+	t.Parallel()
 	h, j := questionHarness(t, VerdictRecommended, nil)
 	h.wp.sessions = []workplace.Session{{Key: "other", WorkspaceID: "ws-issue-7-x", State: "working", SessionID: "x"}}
 	res, err := Apply(context.Background(), h.env, []Action{questionAction()})

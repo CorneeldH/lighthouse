@@ -54,6 +54,7 @@ func permissionDecideOf(t *testing.T, got []Action, key string) Action {
 // the tool and path for the judge. The slots are full, yet the brake does not defer it and no
 // start or move of issue 7 comes in the same tick. Red without the rule in permission().
 func TestPermissionDecideAgentPlansClose(t *testing.T) {
+	t.Parallel()
 	a := permissionDecideOf(t, Decide(permissionAgentInput(t)), permissionKey(session5, "Edit", permPath))
 	if a.RunID != 5 || a.Outcome != runs.Returned || !a.Stop || a.PermissionPrompt != "" {
 		t.Errorf("got %+v, want the stopping returned close of run 5 without a prompt", a)
@@ -66,6 +67,7 @@ func TestPermissionDecideAgentPlansClose(t *testing.T) {
 // (a) Without [decisions.permission] rule 16 stays the human question. Red when the planner
 // takes the point without its decider.
 func TestPermissionDecideHumanByDefault(t *testing.T) {
+	t.Parallel()
 	in := permissionAgentInput(t)
 	in.Repos[0].Deciders = nil
 	humanPermission(t, Decide(in))
@@ -75,6 +77,7 @@ func TestPermissionDecideHumanByDefault(t *testing.T) {
 
 // (f) [decisions] unreadable: rule 16 as before. Red when decisionsDown is not checked.
 func TestPermissionDecideDecisionsDown(t *testing.T) {
+	t.Parallel()
 	in := permissionAgentInput(t)
 	in.Repos[0].DecisionsErr = "bad toml"
 	humanPermission(t, Decide(in))
@@ -83,6 +86,7 @@ func TestPermissionDecideDecisionsDown(t *testing.T) {
 // A run on a node: rule 16 as before, no judge. A node launch carries no allow rule, so an allow
 // would be untrue. Red without the Node check in permissionJudged.
 func TestPermissionDecideNodeRunAsksHuman(t *testing.T) {
+	t.Parallel()
 	in := permissionAgentInput(t)
 	in.Repos[0].History[0].Node = "pi"
 	humanPermission(t, Decide(in))
@@ -91,6 +95,7 @@ func TestPermissionDecideNodeRunAsksHuman(t *testing.T) {
 // (c) A missing path never reaches the judge: the first prompt stops for the resume with the path
 // (permissionStop), the prompt of that resume asks the human with hands_permission_missing.
 func TestPermissionDecideMissingNeverJudged(t *testing.T) {
+	t.Parallel()
 	in := permissionAgentInput(t)
 	permissionNote(in).Missing = true
 	a := only(t, Decide(in))
@@ -107,6 +112,7 @@ func TestPermissionDecideMissingNeverJudged(t *testing.T) {
 // (d) The floor sends the prompt to the human, never the judge: a path outside the worktree, one
 // under .git, the tool Bash, and a note without a resolved path.
 func TestPermissionDecideFloorAsksHuman(t *testing.T) {
+	t.Parallel()
 	for name, edit := range map[string]func(p *Permission){
 		"outside":    func(p *Permission) { p.Path, p.ResolvedPath = "/home/u/other/x.go", "/home/u/other/x.go" },
 		"dot git":    func(p *Permission) { p.Path, p.ResolvedPath = permWorktree+"/.git/config", permWorktree+"/.git/config" },
@@ -128,6 +134,7 @@ func TestPermissionDecideFloorAsksHuman(t *testing.T) {
 // symlink is judged on its resolved root, not on the spelling of the note. The action carries the
 // resolved path too, so the Decision, the key and the allow rule name one file.
 func TestPermissionDecideComparesResolvedWorktree(t *testing.T) {
+	t.Parallel()
 	in := permissionAgentInput(t)
 	p := permissionNote(in)
 	p.Worktree, p.ResolvedPath, p.ResolvedWorktree = "/link/wt", "/real/wt/x.go", "/real/wt"
@@ -143,6 +150,7 @@ func TestPermissionDecideComparesResolvedWorktree(t *testing.T) {
 // after an Edit decision on the same path in the session it goes to the human. Red when the key
 // takes the prompt tool.
 func TestPermissionDecideWriteSharesEditCeiling(t *testing.T) {
+	t.Parallel()
 	key := permissionKey(session5, "Edit", permPath)
 	in := permissionAgentInput(t)
 	permissionNote(in).Tool = "Write"
@@ -167,6 +175,7 @@ func spentRows(in Input, session, key string) {
 // (e) One allow per tool and path per session: after the allow row and its resume on the same
 // session, the same prompt goes to the human. Red when the ceiling is not checked.
 func TestPermissionDecideSpentAsksHuman(t *testing.T) {
+	t.Parallel()
 	in := permissionAgentInput(t)
 	spentRows(in, session5, permissionKey(session5, "Edit", permPath))
 	humanPermission(t, Decide(in))
@@ -175,6 +184,7 @@ func TestPermissionDecideSpentAsksHuman(t *testing.T) {
 // (e) The ceiling is per session, tool and path: an earlier decision on another session or for
 // another path leaves this prompt to the judge. Red when the ceiling matches too wide.
 func TestPermissionDecideSpentOtherKey(t *testing.T) {
+	t.Parallel()
 	key := permissionKey(session5, "Edit", permPath)
 	for name, spent := range map[string]string{
 		"other session": permissionKey("99999999-2222-4333-8444-555555555555", "Edit", permPath),

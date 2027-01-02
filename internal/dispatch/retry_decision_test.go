@@ -12,6 +12,7 @@ import (
 // The second start of a merge pusher carries the decision of the row it retries, so the attempt-2
 // row records it as the first did. Red when mergeAgain drops row.Decision (RowDecision empty).
 func TestMergeRetryCarriesRowDecision(t *testing.T) {
+	t.Parallel()
 	in := loadInput(t, "settle-green-pr-done")
 	pushedPR(&in)
 	closed := *row5(&in)
@@ -29,6 +30,7 @@ func TestMergeRetryCarriesRowDecision(t *testing.T) {
 // The second start of a push a human permitted carries the human yes of its row. Red when
 // pushAgainNow drops row.Decision.
 func TestPushAnswerRetryCarriesRowDecision(t *testing.T) {
+	t.Parallel()
 	in := pushQuestion(t, "push")
 	item7(&in).Comments[2].Rocket = true
 	yes := withAnswer(decision.Decision{Point: decision.PointWorkflowPush, Object: decision.ObjectSHAOf(pushSHA),
@@ -44,6 +46,7 @@ func TestPushAnswerRetryCarriesRowDecision(t *testing.T) {
 // apply records RowDecision on the claimed row of a retry and posts nothing for it. Red when push
 // claims the row with rowJSON(a.Decision) only (the attempt-2 row would have no decision).
 func TestApplyPushRetryRecordsRowDecision(t *testing.T) {
+	t.Parallel()
 	h, specs := pushHarness(t)
 	a := pushAction()
 	a.Attempt = 2

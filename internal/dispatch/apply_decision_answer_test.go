@@ -22,6 +22,7 @@ func noFixAction() Action {
 // row exists when the post happens. The claimed row records it without the request. Red when
 // start posts no Decision, posts it after the claim, or the claim does not record it.
 func TestDecisionNoFixPostsDecisionBeforeClaim(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	a := noFixAction()
 	rowsAtPost := -1
@@ -49,6 +50,7 @@ func TestDecisionNoFixPostsDecisionBeforeClaim(t *testing.T) {
 // A Decision the forge refuses starts nothing: no claim, no spawn, and an error, so the next tick
 // plans the no again. Red when start claims or spawns before the post, or ignores its failure.
 func TestDecisionNoFixPostFailsClaimsNothing(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.poster(applyRepo).postErr = errors.New("forge down")
 	if _, err := Apply(context.Background(), h.env, []Action{noFixAction()}); err == nil {
@@ -62,6 +64,7 @@ func TestDecisionNoFixPostFailsClaimsNothing(t *testing.T) {
 // A no that gives the issue back (a spent fix-pr key, the ceiling) posts the no as a 🤖 Decision
 // before the Returned. Red when applyReturn drops the Decision or posts it after the Returned.
 func TestDecisionNoReturnPostsDecision(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	a := Action{Kind: KindReturn, Repo: applyRepo, Issue: 7, Reason: "reason_decision_no", ReasonArg: mergeNoReason,
 		Language: "nl", Decision: humanMerge(decision.AnswerNo)}
@@ -81,6 +84,7 @@ func TestDecisionNoReturnPostsDecision(t *testing.T) {
 // Prepare that fails) still posts the no as a 🤖 Decision, before the Returned returnFixPR posts:
 // that Returned consumes the no. Red when start posts the Decision only after prepareStart.
 func TestDecisionNoFixTurnedAwayPostsDecision(t *testing.T) {
+	t.Parallel()
 	for name, setup := range map[string]func(*harness){
 		"busy": func(h *harness) {
 			h.wp.sessions = []workplace.Session{{Key: "other", WorkspaceID: "ws-issue-7-x", State: "working", SessionID: "x"}}

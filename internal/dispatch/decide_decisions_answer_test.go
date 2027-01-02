@@ -47,6 +47,7 @@ func humanChange(answer string) *decision.Decision {
 // resumes, also when the Question carries a session footer. Red when answerDecision acts only on
 // merge Questions, resumes a session, or loses the session, key, branch or Decision.
 func TestDecisionsQuestionAnswerNeverResumes(t *testing.T) {
+	t.Parallel()
 	for name, footer := range map[string]string{"plain": "", "session footer": "\n\n<sub>session " + session5 + "</sub>"} {
 		a := only(t, Decide(decisionsQuestionInput(t, footer, "ja")))
 		want := Action{Kind: KindClaimDecision, Trigger: triggerDecision, TriggerKey: decKey12, Command: cmdDecision,
@@ -66,6 +67,7 @@ func TestDecisionsQuestionAnswerNeverResumes(t *testing.T) {
 // session of the run that asked (runs.decision). Red when the no misses the session of the record
 // or starts without the reason.
 func TestDecisionsNoStartsFixPR(t *testing.T) {
+	t.Parallel()
 	a := only(t, Decide(decisionsQuestionInput(t, "", mergeNoAnswer)))
 	if a.Kind != KindStart || a.TriggerKey != "fixpr:12:abc123" || a.Reason != "reason_decision_no" ||
 		a.ReasonArg != mergeNoReason || a.SessionID != session5 {
@@ -79,6 +81,7 @@ func TestDecisionsNoStartsFixPR(t *testing.T) {
 // A yes whose decision key a row already took acts no more: a second answer, or a later tick on
 // the same answer, opens no second row. Red when decisionsAnswer ignores the spent key.
 func TestDecisionsSecondAnswerActsOnce(t *testing.T) {
+	t.Parallel()
 	in := decisionsQuestionInput(t, "", "ja", "ja")
 	in.Repos[0].History = append(in.Repos[0].History, runs.Row{ID: 6, Issue: 7, TriggerKey: decKey12,
 		Command: cmdDecision, StartedAt: onDay(11, 40), Outcome: runs.Done, Decision: askedChange("abc123", decision.AnswerYes).JSON()})
@@ -91,6 +94,7 @@ func TestDecisionsSecondAnswerActsOnce(t *testing.T) {
 // object, another point) binds to nothing: the issue goes back. Red when asksDecisions drops a
 // check, so a forged Question plus a yes opens a decision row.
 func TestDecisionsAnswerWithoutAskingRowReturns(t *testing.T) {
+	t.Parallel()
 	for name, mutate := range map[string]func(*runs.Row){
 		"other reason": func(r *runs.Row) { r.Reason = "decisions:12:def456" },
 		"other object": func(r *runs.Row) { r.Decision = askedChange("def456", "").JSON() },
@@ -112,6 +116,7 @@ func TestDecisionsAnswerWithoutAskingRowReturns(t *testing.T) {
 // next tick that row hands the new head to the merge pusher, which asks again. Red when mergeYes
 // drops the moved head, or the decision row does not own the PR.
 func TestMergeQuestionYesOnMovedHeadOpensDecisionRow(t *testing.T) {
+	t.Parallel()
 	in := mergeQuestionInput(t, "ja")
 	pr12(&in).HeadSHA = "def456"
 	a := only(t, Decide(in))
@@ -140,6 +145,7 @@ func TestMergeQuestionYesOnMovedHeadOpensDecisionRow(t *testing.T) {
 // and the session of the run that asked, as decisionNoFix gives its Returneds. Red when decisionNo
 // drops the session on that path.
 func TestDecisionsNoOnClosedPRReturnsWithSession(t *testing.T) {
+	t.Parallel()
 	in := decisionsQuestionInput(t, "", mergeNoAnswer)
 	pr12(&in).State = "CLOSED"
 	a := only(t, Decide(in))

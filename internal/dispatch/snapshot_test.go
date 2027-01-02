@@ -11,6 +11,7 @@ import (
 // TestReadSnapshotFixture reads the snapshot that TestGatherCommandMatchesFixture in
 // internal/cli writes from a fake GitHub: decide is tested on this file.
 func TestReadSnapshotFixture(t *testing.T) {
+	t.Parallel()
 	const path = "testdata/snapshot.json"
 	raw, err := os.ReadFile(path)
 	if err != nil {

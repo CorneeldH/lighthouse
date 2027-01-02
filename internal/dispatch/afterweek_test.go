@@ -22,6 +22,7 @@ func afterWeekInput(t *testing.T, body string) Input {
 
 // Red when a start slips through before the reset of the week, or stays held after it.
 func TestDecideAfterWeek(t *testing.T) {
+	t.Parallel()
 	reset := loadInput(t, "brake-open").Now.Add(48 * time.Hour)
 	on := waitdate.RenderAfterWeek(reset)
 	const waits = "defer:after week: waits for the reset of the week window at 2026-11-02 12:00 UTC:"
@@ -56,6 +57,7 @@ func TestDecideAfterWeek(t *testing.T) {
 
 // Red when an unmeasured usage still hands decide a reset.
 func TestWeekResetNeedsAMeasurement(t *testing.T) {
+	t.Parallel()
 	at := time.Date(2026, 12, 31, 14, 0, 0, 0, time.UTC)
 	if got := (&Brake{WeekResetAt: at}).weekReset(); !got.IsZero() {
 		t.Errorf("unmeasured: %v, want zero", got)
@@ -70,6 +72,7 @@ func TestWeekResetNeedsAMeasurement(t *testing.T) {
 
 // Red when an investigation, which keeps the place of its run and skips planned, starts in the week.
 func TestInvestigateWaitsForTheWeek(t *testing.T) {
+	t.Parallel()
 	in := loadInput(t, "investigate-brake-usage")
 	in.Brake = nil
 	reset := in.Now.Add(time.Hour)

@@ -12,6 +12,7 @@ import (
 // closes failed with the literal reason, the PR named, before the merge rule. Red when prPhase
 // merges a widening PR, asks a Question about it, or words the reason otherwise.
 func TestScheduledWideningFails(t *testing.T) {
+	t.Parallel()
 	pr := ownPR("OPEN", "MERGEABLE", "SUCCESS")
 	pr.Number, pr.WidensDecisions = 57, true
 	in := finishInput(40*time.Minute, 90*time.Minute)
@@ -26,6 +27,7 @@ func TestScheduledWideningFails(t *testing.T) {
 // merges nor fails: the run stays open and the next tick measures again. Red when prPhase merges
 // on an unknown measurement (mergeNow ignores WideningUnknown) or refuses the PR for it.
 func TestScheduledWideningUnknownWaits(t *testing.T) {
+	t.Parallel()
 	pr := ownPR("OPEN", "MERGEABLE", "SUCCESS")
 	pr.Number, pr.WideningUnknown = 57, true
 	in := finishInput(40*time.Minute, 90*time.Minute)

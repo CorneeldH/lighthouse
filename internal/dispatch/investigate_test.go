@@ -28,6 +28,7 @@ func templateBlock(t *testing.T, text, marker string) string {
 // The agent cannot call RenderInvestigated, so settle reads its comment from the template:
 // filled in, it must parse as an Investigated with label, cause and the session of the run.
 func TestInvestigateTemplateParses(t *testing.T) {
+	t.Parallel()
 	for _, language := range []string{"nl", "en"} {
 		text := InvestigateInstructions(language)
 		block := templateBlock(t, text, "<!-- template: investigated -->")
@@ -51,6 +52,7 @@ func TestInvestigateTemplateParses(t *testing.T) {
 
 // The Handoff template keeps the heading of the last Handoff (or the run row) and reads as a Handoff.
 func TestInvestigateHandoffTemplateParses(t *testing.T) {
+	t.Parallel()
 	text := InvestigateInstructions("nl")
 	block := templateBlock(t, text, "<!-- template: handoff -->")
 	filled := strings.NewReplacer("<nr>", "7", "<worktree>", "/w/issue-7", "<branch>", "issue-7-x", "<anchor>", "#7",
@@ -65,6 +67,7 @@ func TestInvestigateHandoffTemplateParses(t *testing.T) {
 }
 
 func TestInvestigateInstructionsSayWhatToReadAndNotDo(t *testing.T) {
+	t.Parallel()
 	text := InvestigateInstructions("nl")
 	for _, want := range []string{".superpowers/sdd/", "git log origin/<branch>..HEAD", "git status", "lighthouse forge issue view",
 		"LIGHTHOUSE_CONTROLLER_RUN", "needs_action", "needs_session", "anchor: #<nr>", "Never run the test command"} {

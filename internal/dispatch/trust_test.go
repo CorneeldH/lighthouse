@@ -23,6 +23,7 @@ func client(t *testing.T) (*forgetest.Server, *forge.GitHub) {
 var defaultAllowed = []string{"admin", "maintain"}
 
 func TestTrustedRoles(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name       string
 		roles      map[string]string
@@ -61,6 +62,7 @@ func TestTrustedRoles(t *testing.T) {
 }
 
 func TestTrustCachesPerLogin(t *testing.T) {
+	t.Parallel()
 	srv, c := client(t)
 	srv.Roles = map[string]string{"ann": "admin", "bob": "read"}
 	trust := NewTrust(c, defaultAllowed)
@@ -81,6 +83,7 @@ func TestTrustCachesPerLogin(t *testing.T) {
 }
 
 func TestTrustedEmptyLoginMakesNoRequest(t *testing.T) {
+	t.Parallel()
 	srv, c := client(t)
 	srv.RoleStatus = http.StatusInternalServerError // any request would be an error
 	got, err := NewTrust(c, defaultAllowed).Trusted(context.Background(), "")
