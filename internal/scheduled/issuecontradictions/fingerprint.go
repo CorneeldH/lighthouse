@@ -58,7 +58,11 @@ func line(is forge.Issue) string {
 	}, "|")
 }
 
-// isDecisionIssue reports whether is carries a marker of this job on line 1.
+// isDecisionIssue reports whether is carries a marker of this job on line 1. It is broader on
+// purpose than scheduled.FindDecisionIssue (marker, label and the token's user), which Stage,
+// Gate and Finish use to find the issue to update: here anyone's issue with such a marker is left
+// out of the fingerprint and refused as a candidate, so a copied marker can neither be reported
+// nor start a round.
 func isDecisionIssue(is forge.Issue) bool {
 	m, ok := scheduled.ParseMarker(is.Body)
 	return ok && m.Kind == Name

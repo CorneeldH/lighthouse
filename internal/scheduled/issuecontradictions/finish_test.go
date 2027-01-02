@@ -305,3 +305,20 @@ func TestComposeDropsRejectedWithoutFingerprints(t *testing.T) {
 		t.Fatalf("content = %s, want the block without fingerprints dropped", content)
 	}
 }
+
+// Classification: behaviour. Fails if an issue named only in the machine block of a rejected row,
+// now deleted (404) or gone (410), fails Check and Finish every week instead of ending that row:
+// it is not carried, and the decision issue is still updated.
+func TestRejectedWithDeletedIssueIsDropped(t *testing.T) {
+	for name, change := range map[string]func(r *rig){
+		"404": func(r *rig) { delete(r.srv.Issues, 2) },
+		"410": func(r *rig) { r.srv.Fail = map[string]int{"GET /repos/o/r/issues/2": 410} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			body := rejectedRound(t, false, change)
+			if strings.Contains(body, "`1,2|opposite`") || !strings.Contains(body, noneLine) {
+				t.Fatalf("body = %s, want the row with the deleted issue dropped", body)
+			}
+		})
+	}
+}

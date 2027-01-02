@@ -122,14 +122,26 @@ func read(ctx context.Context, env scheduled.Env, dir string) (reading, error) {
 			errs = append(errs, rd.quoteError(ctx, r, i, q))
 		}
 	}
-	for _, n := range parseFingerprints(ref.body).numbers() {
+	errs = append(errs, rd.storedIssues(ctx, r)...)
+	return rd, errors.Join(errs...)
+}
+
+// storedIssues records the fingerprint of every issue the machine block of the reference names,
+// also those of rows no box ticks yet: a box ticked between Check and Finish is then still judged.
+// An issue that is gone (404, 410) gets no fingerprint, so its rows count as changed and end; an
+// issue the result names is read before, and a gone one there is an error.
+func (rd reading) storedIssues(ctx context.Context, r *issueReader) []error {
+	var errs []error
+	for _, n := range parseFingerprints(rd.ref.body).numbers() {
 		is, err := r.issue(ctx, n)
-		errs = append(errs, err)
-		if err == nil {
+		switch {
+		case err == nil:
 			rd.current[n] = IssueFingerprint(is)
+		case !forge.IsGone(err):
+			errs = append(errs, err)
 		}
 	}
-	return rd, errors.Join(errs...)
+	return errs
 }
 
 // quoteError is nil when q names an open issue other than a decision issue, and its quote is
@@ -226,6 +238,8 @@ func (j *Job) Finish(ctx context.Context, env scheduled.Env, dir string, v sched
 	if err != nil {
 		return err
 	}
+	// content is the body of a new issue, composed against the reference; an update composes again
+	// in Merge, against the live body the helper re-reads, so a box ticked after Check stays.
 	p.Body = content
 	_, err = scheduled.PublishDecisionIssue(ctx, env.Forge, p)
 	return err
