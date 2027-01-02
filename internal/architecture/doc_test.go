@@ -178,7 +178,7 @@ func TestReadDocs(t *testing.T) {
 		}
 	}
 	cfg := Config{Dir: "docs/architecture"}
-	sys, areas, err := ReadDocs(root, cfg)
+	sys, areas, _, err := ReadDocs(root, cfg)
 	if err != nil || sys != nil || len(areas) != 0 {
 		t.Fatalf("empty: %v %v %v", sys, areas, err)
 	}
@@ -186,7 +186,7 @@ func TestReadDocs(t *testing.T) {
 	write("docs/architecture/b.md", "# B\n")
 	write("docs/architecture/a.md", "# A\n")
 	write("docs/architecture/notes.txt", "x")
-	sys, areas, err = ReadDocs(root, cfg)
+	sys, areas, _, err = ReadDocs(root, cfg)
 	if err != nil || sys == nil || sys.Path != "docs/architecture/README.md" || len(areas) != 2 || areas[0].Path != "docs/architecture/a.md" || areas[1].Path != "docs/architecture/b.md" {
 		t.Fatalf("%+v %v %v", sys, areas, err)
 	}
@@ -312,7 +312,7 @@ func TestReadDocsSkipsFactory(t *testing.T) {
 		areaPath:    "# X\n",
 		factoryPath: factoryDoc,
 	})
-	_, areas, err := ReadDocs(root, Config{Dir: archDir})
+	_, areas, _, err := ReadDocs(root, Config{Dir: archDir})
 	if err != nil || len(areas) != 1 || areas[0].Path != areaPath {
 		t.Fatalf("areas = %+v, %v", areas, err)
 	}
