@@ -30,6 +30,7 @@ packages:
   - internal/telemetry/realized
   - internal/telemetry/recovery/...
   - internal/telemetry/transcript
+  - internal/telemetry/validation
   - internal/triage
   - internal/waitdate
   - internal/waitsweep
@@ -85,6 +86,7 @@ packages:
 | [internal/telemetry/recovery](../../internal/telemetry/recovery) | Package recovery measures the recovery after merge of the PRs of a repo and records the traits of their trajectories. |
 | [internal/telemetry/recovery/recoverytest](../../internal/telemetry/recovery/recoverytest) | Package recoverytest is test support for packages that exercise the recovery measurement: a narrow fake forge and a rig of a bare origin, a clone and a database. |
 | [internal/telemetry/transcript](../../internal/telemetry/transcript) | Package transcript parses Claude Code session transcripts (JSONL) into de-duplicated per-message token usage. |
+| [internal/telemetry/validation](../../internal/telemetry/validation) | Package validation checks the Recovered heuristic of the telemetry against labels given by hand, on a sample of merged PRs drawn per repo. |
 | [internal/triage](../../internal/triage) | Package triage is the pure logic of lighthouse triage (spec 2026-11-01-triage-design). |
 | [internal/waitdate](../../internal/waitdate) | Package waitdate reads and writes the date a blocked_external issue waits for. |
 | [internal/waitsweep](../../internal/waitsweep) | Package waitsweep applies the wait dates of blocked_external issues on a tick: an until date that has passed releases the issue, a check_on date that has come asks for a look. |

@@ -42,6 +42,7 @@ repo_only:
 | Area | Contents |
 |---|---|
 | [core](core.md) | 6 packages: internal/canary, internal/fixturesetup, internal/forge/forgesuite, internal/gitenvscrub, internal/packcontract, internal/scriptcase |
+| [dispatcher](dispatcher.md) | 1 packages: internal/telemetry/validation |
 | [meta](meta.md) | 7 packages: ci/changelog, ci/domains, ci/guidepin, ci/loop_roadmap, e2e, internal/repopins, internal/stubbin; 4 workflows |
 | [packs](packs.md) | 1 packages: contract/gate |
 | [product](product.md) | 2 packages: tools/check_cla, tools/servedir; 10 workflows |
