@@ -85,7 +85,7 @@ def list_voices(client: httpx.Client, key: str, *, search: str | None = None) ->
         if response.status_code == 401 and "missing_permissions" in _body_text(response):  # noqa: PLR2004
             raise VoiceError(
                 "permission",
-                "de sleutel mag stemmen niet opvragen (401, missing_permissions); geef hem het recht voices_read, of zet de ID van de stem in demo_video.voice (een ID vraagt dat recht niet)",
+                "de sleutel mag stemmen niet opvragen (401, missing_permissions); geef hem het recht voices_read, of zet de ID van de stem in demo_video.voice (een ID vraagt dat recht niet), of haal demo_video.voice weg en gebruik demo_video.voice_id",
             )
         stop = _failure(response.status_code)
         if stop:

@@ -66,7 +66,7 @@ def test_list_voices_missing_permissions_names_voices_read():
         voice.list_voices(api.client, KEY)
     assert caught.value.kind == "permission"
     assert "voices_read" in caught.value.message
-    assert "demo_video.voice_id" not in caught.value.message
+    assert "haal demo_video.voice weg en gebruik demo_video.voice_id" in caught.value.message
     assert KEY not in caught.value.message
 
 
