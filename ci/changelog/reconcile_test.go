@@ -183,6 +183,11 @@ func TestDecideSupersededBranchDoesNothing(t *testing.T) {
 	if got := decide(s, t0); got != ActionNone {
 		t.Errorf("superseded branch: %q, want none", got)
 	}
+	// A release PR still open on it would tag a lower vX.Y.0 as the latest release when merged.
+	s.ReleasePROpen = true
+	if got := decide(s, t0); got != ActionCloseReleasePR {
+		t.Errorf("superseded branch with an open release PR: %q, want close-release-pr", got)
+	}
 }
 
 func TestLoadStateSuperseded(t *testing.T) {

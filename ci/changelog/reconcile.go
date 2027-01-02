@@ -26,7 +26,7 @@ const (
 	// ActionRecover: the tip is released and tagged, but main still lacks the section: only the
 	// sync step runs again.
 	ActionRecover Action = "recover"
-	// ActionBlocked: the tip is a milestone release commit whose parent is not the source of the
+	// ActionBlocked: the tip is a minor release commit whose parent is not the source of the
 	// newest rc, so something was merged after the soak and release.yml would refuse the tag every
 	// hour, after a full macOS run. Only a revert of the release commit by hand clears it.
 	ActionBlocked Action = "blocked"
@@ -75,7 +75,7 @@ func decide(s BranchState, now time.Time) Action {
 		return ActionNone
 	}
 	if s.Superseded && !s.Released {
-		return ActionNone
+		return decideSuperseded(s)
 	}
 	if s.Released {
 		return decideReleased(s)
@@ -91,6 +91,15 @@ func decide(s BranchState, now time.Time) Action {
 	}
 	if now.Sub(s.RCTime) >= soak {
 		return ActionOpenReleasePR
+	}
+	return ActionNone
+}
+
+// decideSuperseded: a superseded branch takes no action, except that an open release PR is closed,
+// because its merge would tag a vX.Y.0 below the newer release as the latest one.
+func decideSuperseded(s BranchState) Action {
+	if s.ReleasePROpen {
+		return ActionCloseReleasePR
 	}
 	return ActionNone
 }
@@ -176,15 +185,17 @@ func (s *BranchState) scanTags(tags []string, x, y int) {
 
 // markSuperseded sets Superseded: this branch is not released and a higher vX.Y.0 tag exists.
 func (s *BranchState) markSuperseded(tags []string, x, y int) {
-	if s.Released {
-		return
-	}
+	s.Superseded = !s.Released && higherFinalLine(tags, x, y)
+}
+
+// higherFinalLine: a vX.Y.0 tag above line x.y exists.
+func higherFinalLine(tags []string, x, y int) bool {
 	for _, tag := range tags {
 		if v, ok := parseTag(tag); ok && v[2] == 0 && (v[0] > x || (v[0] == x && v[1] > y)) {
-			s.Superseded = true
-			return
+			return true
 		}
 	}
+	return false
 }
 
 // loadRC sets RCCommit and RCTime from LatestRC, when there is one.
