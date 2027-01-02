@@ -1,0 +1,8 @@
+{"config": {"protocol_version": "v1.0.0", "scanner_name": "govulncheck", "scanner_version": "v1.11.0", "db": "https://vuln.go.dev", "db_last_modified": "2026-12-16T21:59:06Z", "scan_level": "symbol", "scan_mode": "binary"}}
+{"osv": {"id": "GO-2026-7037", "summary": "Excessive allocations in media type parsing in net/http, net/http/httputil, and mime/multipart", "aliases": ["CVE-2026-97048"], "modified": "2026-12-08T23:02:11Z", "published": "2026-12-08T23:02:11Z"}}
+{"osv": {"id": "GO-2026-7052", "summary": "Excessive CPU usage in ReverseProxy when forwarding many trailers in net/http/httputil", "aliases": ["CVE-2026-97047"], "modified": "2026-12-08T23:02:11Z", "published": "2026-12-08T23:02:11Z"}}
+{"osv": {"id": "GO-2026-7052", "summary": "Excessive CPU usage in ReverseProxy when forwarding many trailers in net/http/httputil", "aliases": ["CVE-2026-97047"], "modified": "2026-12-08T23:02:11Z", "published": "2026-12-08T23:02:11Z"}}
+{"finding": {"osv": "GO-2026-7037", "fixed_version": "v1.26.12", "trace": [{"module": "stdlib", "version": "v1.26.10"}]}}
+{"finding": {"osv": "GO-2026-7037", "fixed_version": "v1.26.12", "trace": [{"module": "stdlib", "version": "v1.26.10", "package": "net/http"}]}}
+{"finding": {"osv": "GO-2026-7052", "fixed_version": "v1.26.12", "trace": [{"module": "stdlib", "version": "v1.26.10", "package": "net/http", "function": "declareTrailer", "receiver": "http2responseWriterState"}]}}
+{"finding": {"osv": "GO-2026-7052", "fixed_version": "v1.26.12", "trace": [{"module": "stdlib", "version": "v1.26.10", "package": "net/http", "function": "writeChunk", "receiver": "http2responseWriterState"}]}}
