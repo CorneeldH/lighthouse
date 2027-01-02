@@ -6,6 +6,7 @@ import { MilestoneTitle } from './MilestoneTitle'
 import { useLayoutEffect, useRef, useState, type CSSProperties, type JSX } from 'react'
 import {
   backlogBlocks,
+  docOfNode,
   inBlockOrder,
   milestoneRows,
   placeInRepo,
@@ -21,6 +22,7 @@ import { canMove } from '@/lib/priorities/moves'
 import { NO_MILESTONE_COLOR } from '@/lib/priorities/palette'
 import { matchesHighlight, showsSign, type Highlight } from '@/lib/priorities/highlight'
 import { minLabelWidth } from '@/lib/priorities/labelWidth'
+import { NO_QUERY, type SearchQuery } from '@/lib/searchMatch'
 import { cn } from '@/lib/utils'
 import { Block } from './Block'
 import { BacklogSuggestions } from './BacklogSuggestions'
@@ -191,6 +193,7 @@ function Row({
   moves,
   blockOrder,
   highlight,
+  search,
   outsideWidth,
 }: {
   row: MilestoneRow
@@ -198,6 +201,8 @@ function Row({
   moves?: Moves
   blockOrder: BlockOrder
   highlight?: Highlight | null
+  // Dims what the term does not find; every block keeps its place in the bar. Absent = no term.
+  search?: SearchQuery
   outsideWidth: number
 }): JSX.Element {
   const color = colors.get(`${row.repo}#m${row.number}`) ?? NO_MILESTONE_COLOR
@@ -213,9 +218,11 @@ function Row({
   const outside = shownOutside(row).map(asOutside)
   const outsideNumbers = outsideNrs(outside)
   const collapsed = overflows ? row.outside.slice(MAX_OUTSIDE - 1).map(asOutside) : []
-  const isDimmed = (issue: GNode | BlockData) => !matchesHighlight(highlight, issue)
+  const q = search ?? NO_QUERY
+  const isDimmed = (issue: BlockData) => !matchesHighlight(highlight, issue, { q, doc: issue.doc })
+  const isDimmedNode = (n: GNode) => !matchesHighlight(highlight, n, { q, doc: docOfNode(n) })
   // The "+N" block stands for several issues: it stays lit as long as one of them matches.
-  const moreDimmed = collapsed.every(isDimmed)
+  const moreDimmed = collapsed.every(isDimmedNode)
   return (
     <div
       data-testid={`ms-${row.repo}#m${row.number}`}
@@ -262,7 +269,7 @@ function Row({
                 title={blockTitle(`${n.number} ${n.title}`, n)}
                 href={issueHref(n.repo, n.number, n.url)}
                 label={n.number}
-                dimmed={isDimmed(n)}
+                dimmed={isDimmedNode(n)}
                 className="h-[18px] px-0.5"
                 style={{ minWidth: minLabelWidth(outsideNumbers, isBlocked(n)) + OUTSIDE_FRAME }}
               />
@@ -344,10 +351,11 @@ function Row({
   )
 }
 
-// Whether the backlog is unfolded, and the click that changes it.
+// Whether the backlog is unfolded, and the click that changes it; off while a search hit forces it open.
 interface Fold {
   open: boolean
   onToggle: () => void
+  disabled: boolean
 }
 
 function BacklogTitle({ fold }: { fold?: Fold }): JSX.Element {
@@ -357,7 +365,8 @@ function BacklogTitle({ fold }: { fold?: Fold }): JSX.Element {
     <button
       type="button"
       aria-expanded={fold.open}
-      className="inline-flex min-h-6 items-center gap-1 rounded hover:underline pointer-coarse:min-h-11"
+      disabled={fold.disabled}
+      className="inline-flex min-h-6 items-center gap-1 rounded hover:underline disabled:cursor-default disabled:no-underline pointer-coarse:min-h-11"
       onClick={fold.onToggle}
     >
       Backlog
@@ -451,6 +460,34 @@ function Divider({ label }: { label?: string }): JSX.Element {
   return <h4 className="mt-3 border-t border-border pt-3 text-compact font-semibold">{label}</h4>
 }
 
+// The up/down state of each row in Priority order. The repo filter hides whole repos, so the rows
+// of a shown repo are all its milestones.
+function rowMoves(
+  rows: MilestoneRow[],
+  onMove: ViewProps['onMove'],
+  pendingRepos: ViewProps['pendingRepos'],
+): (row: MilestoneRow) => Moves {
+  const byRepo = new Map<string, MilestoneRow[]>()
+  for (const r of rows) byRepo.set(r.repo, [...(byRepo.get(r.repo) ?? []), r])
+  return (row) => {
+    const own = byRepo.get(row.repo) as MilestoneRow[]
+    const free = onMove !== undefined && !(pendingRepos?.has(row.repo) ?? false)
+    return {
+      place: placeInRepo(own, row.repo, row.number),
+      up: free && canMove(own, row.number, 'up'),
+      down: free && canMove(own, row.number, 'down'),
+      onMove: (dir) => onMove?.(row, dir),
+    }
+  }
+}
+
+// The fold of the backlog next to milestones; none without any, then the backlog is all there is.
+// A search hit forces it open with the button off; backlogOpen stays as the reader stored it.
+function backlogFold(hasMilestones: boolean, open: boolean, forced: boolean, onOpen: ViewProps['onBacklogOpen']): Fold | undefined {
+  if (!hasMilestones) return undefined
+  return { open: open || forced, onToggle: () => onOpen?.(!open), disabled: forced }
+}
+
 export function MilestonesView({
   graph,
   repos,
@@ -463,6 +500,8 @@ export function MilestonesView({
   backlogOpen = false,
   onBacklogOpen,
   highlight,
+  search,
+  forceOpen,
 }: ViewProps): JSX.Element {
   const computed = sortMilestoneRows(
     milestoneRows(
@@ -472,27 +511,9 @@ export function MilestonesView({
   )
   const priority = order === 'priority'
   const rows = priority ? priorityOrder(computed) : computed
-  // The repo filter hides whole repos, so the rows of a shown repo are all its milestones.
-  const byRepo = new Map<string, MilestoneRow[]>()
-  if (priority) {
-    for (const r of rows) {
-      const l = byRepo.get(r.repo) ?? []
-      l.push(r)
-      byRepo.set(r.repo, l)
-    }
-  }
-  const movesOf = (row: MilestoneRow): Moves | undefined => {
-    if (!priority) return undefined
-    const own = byRepo.get(row.repo) as MilestoneRow[]
-    const free = onMove !== undefined && !(pendingRepos?.has(row.repo) ?? false)
-    return {
-      place: placeInRepo(own, row.repo, row.number),
-      up: free && canMove(own, row.number, 'up'),
-      down: free && canMove(own, row.number, 'down'),
-      onMove: (dir) => onMove?.(row, dir),
-    }
-  }
-  const backlog = inBlockOrder(backlogBlocks(graph, selected), blockOrder)
+  const movesOf = priority ? rowMoves(rows, onMove, pendingRepos) : () => undefined
+  // The backlog keeps only what the term finds; the bars dim instead.
+  const backlog = inBlockOrder(backlogBlocks(graph, selected, search), blockOrder)
   // In priority order the rows without a rank go below the ranked ones, with the backlog. As long
   // as no milestone has a rank nothing is set apart: the backlog is simply the last row.
   const ranked = rows.some((r) => r.rank !== null)
@@ -508,11 +529,12 @@ export function MilestonesView({
       moves={movesOf(row)}
       blockOrder={blockOrder}
       highlight={highlight}
+      search={search}
       outsideWidth={outsideWidth}
     />
   )
   const hasMilestones = rows.length > 0
-  const fold = hasMilestones ? { open: backlogOpen, onToggle: () => onBacklogOpen?.(!backlogOpen) } : undefined
+  const fold = backlogFold(hasMilestones, backlogOpen, forceOpen?.backlog === true, onBacklogOpen)
   return (
     <div data-testid="view-milestones" className="flex flex-col gap-3">
       {!hasMilestones && backlog.length === 0 && (

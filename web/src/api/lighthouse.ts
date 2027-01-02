@@ -612,6 +612,8 @@ export interface Issue {
   blocked_by: Blocker[] | null;
   factor: number;
   /** @nullable */
+  label_names: string[] | null;
+  /** @nullable */
   labels: string[] | null;
   milestone?: MilestoneRef;
   number: number;
@@ -764,6 +766,7 @@ export interface Repo {
   issues: Issue[] | null;
   /** @nullable */
   milestones: Milestone[] | null;
+  search_url: string;
   slug: string;
 }
 

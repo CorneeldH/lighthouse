@@ -1,11 +1,12 @@
 import { type CSSProperties, type ComponentProps, type JSX, type MouseEvent, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { EmptyState } from '@/components/EmptyState'
 import { ChevronDown, ChevronRight } from 'lucide-react'
-import { type GNode, type NodeKey, depsSplit } from '@/lib/priorities/derive'
+import { type GNode, type NodeKey, depsSplit, docOfNode } from '@/lib/priorities/derive'
 import { matchesHighlight } from '@/lib/priorities/highlight'
 import { STATE_LABEL } from '@/lib/priorities/stateLabel'
+import { NO_QUERY } from '@/lib/searchMatch'
 import { type DepsInteraction, DepsGraph } from './DepsGraph'
-import type { ViewProps } from './types'
+import type { ForceOpen, ViewProps } from './types'
 
 // The column is the chain depth over the whole graph; only the name of the first one differs.
 const waitsOn = (depth: number): string => `Waits on ${depth} ${depth === 1 ? 'step' : 'steps'}`
@@ -52,7 +53,7 @@ function tipStyle(rect: DOMRect): CSSProperties {
   return below ? { left, top: rect.bottom + TIP_GAP, maxWidth } : { left, bottom: vh - rect.top + TIP_GAP, maxWidth }
 }
 
-export function DepsView({ graph, repos, selected, colors, depsOrder, highlight, milestoneFilter }: ViewProps): JSX.Element {
+export function DepsView({ graph, repos, selected, colors, depsOrder, highlight, milestoneFilter, search, forceOpen }: ViewProps): JSX.Element {
   const [hover, setHover] = useState<NodeKey | null>(null)
   const [tip, setTip] = useState<Tip | null>(null)
   const tipId = useId()
@@ -115,11 +116,12 @@ export function DepsView({ graph, repos, selected, colors, depsOrder, highlight,
     () => (focus === null ? null : new Set([focus, ...reach(focus, model.down), ...reach(focus, model.up)])),
     [focus, model],
   )
-  // A pointed-at or pinned chain goes before the legend choice; without a chain the choice counts.
+  // A pointed-at or pinned chain goes before the legend choice and the term; without a chain an
+  // issue stays lit when both keep it.
   const isLit = (key: NodeKey): boolean => {
     if (chain !== null) return chain.has(key)
     const n = graph.nodes.get(key)
-    return n === undefined || matchesHighlight(highlight, n)
+    return n === undefined || matchesHighlight(highlight, n, { q: search ?? NO_QUERY, doc: docOfNode(n) })
   }
   const prefix = selected.size > 1
   const { top, below, stuckCount } = model
@@ -163,7 +165,7 @@ export function DepsView({ graph, repos, selected, colors, depsOrder, highlight,
       ) : (
         <DepsGraph nodes={top.nodes} edges={top.edges} members={top.members} columnName={readyColumn} testIdPrefix="node" {...shared} />
       )}
-      <BlockedExternal count={stuckCount} panel={below} shared={shared} />
+      <BlockedExternal count={stuckCount} panel={below} shared={shared} forceOpen={forceOpen} />
       {tip && <NodeTip id={tipId} node={tip.node} color={tip.color} prefix={prefix} style={tipStyle(tip.rect)} />}
     </div>
   )
@@ -173,18 +175,23 @@ type GraphProps = ComponentProps<typeof DepsGraph>
 type Shared = Pick<GraphProps, 'depsOrder' | 'colors' | 'prefix' | 'isLit' | 'chain' | 'focus' | 'interaction'>
 
 // The block of stuck issues: absent without any, folded on every load, and once open the graph of
-// the stuck issues with their direct blockers as grey cards. The fold state lives here alone.
+// the stuck issues with their direct blockers as grey cards. The fold state lives here alone; while
+// a search hit lies in the block it is forced open, its button off, and the own fold waits.
 function BlockedExternal({
   count,
   panel,
   shared,
+  forceOpen,
 }: {
   count: number
   panel: Pick<GraphProps, 'nodes' | 'edges' | 'members'>
   shared: Shared
+  forceOpen?: ForceOpen
 }): JSX.Element | null {
-  const [open, setOpen] = useState(false)
+  const [localOpen, setLocalOpen] = useState(false)
   if (count === 0) return null
+  const forced = forceOpen?.blockedExternal === true
+  const open = forced || localOpen
   const Icon = open ? ChevronDown : ChevronRight
   return (
     <div className="border-t border-border pt-3">
@@ -192,8 +199,9 @@ function BlockedExternal({
         <button
           type="button"
           aria-expanded={open}
-          className="inline-flex min-h-6 items-center gap-1 rounded hover:underline pointer-coarse:min-h-11"
-          onClick={() => setOpen(!open)}
+          disabled={forced}
+          className="inline-flex min-h-6 items-center gap-1 rounded hover:underline disabled:cursor-default disabled:no-underline pointer-coarse:min-h-11"
+          onClick={() => setLocalOpen(!localOpen)}
         >
           {`Blocked external (${count})`}
           <Icon aria-hidden className="size-3.5" />
