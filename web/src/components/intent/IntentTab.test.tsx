@@ -3,6 +3,7 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { SERVER_DOWN } from '@/lib/api'
 import { newQueryClient } from '@/lib/queries'
 import { expectEmptyState } from '@/test/emptyError'
 import { IntentTab } from './IntentTab'
@@ -24,10 +25,14 @@ afterEach(() => {
 const json = (body: unknown, status = 200) =>
   Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': status === 200 ? 'application/json' : 'application/problem+json' } }))
 
-// `priorities: null` is a forge that fails.
-function stub({ priorities = ['a/x', 'a/y'], levels = ['a/x', 'a/y'] }: { priorities?: string[] | null; levels?: string[] } = {}) {
+// `priorities: null` is a forge that fails; `levels: null` a level read that fails, with `levelsDetail`, `'gone'` one the server never answers.
+function stub({ priorities = ['a/x', 'a/y'], levels = ['a/x', 'a/y'], levelsDetail = 'levels down' }: { priorities?: string[] | null; levels?: string[] | 'gone' | null; levelsDetail?: string } = {}) {
   const fetch = vi.fn().mockImplementation((url: string) => {
-    if (url.startsWith('/api/levels/repos')) return json({ repos: levels.map((repo) => ({ repo, available: true, reason: '' })) })
+    if (url.startsWith('/api/levels/repos')) {
+      if (levels === 'gone') return Promise.reject(new TypeError('fetch failed'))
+      if (levels === null) return json({ detail: levelsDetail }, 500)
+      return json({ repos: levels.map((repo) => ({ repo, available: true, reason: '' })) })
+    }
     if (url.startsWith('/api/priorities')) {
       if (priorities === null) return json({ detail: 'forge down' }, 502)
       const sources = priorities.map((slug) => ({ slug, state: 'ready', refreshing: false }))
@@ -114,5 +119,26 @@ describe('IntentTab', () => {
     const region = screen.getByRole('region', { name: 'Priorities' })
     expectEmptyState(region, { what: /do not read a\/z/, next: /\[dispatch\] in host\.toml/ })
     expect(within(region).queryByRole('group', { name: 'View' })).toBeNull()
+  })
+
+  it('[UI-16] says so when the level read fails, and keeps the repos of the priorities', async () => {
+    stub({ priorities: ['a/x'], levels: null })
+    expect((await screen.findByRole('alert')).textContent).toBe('Cannot read the repo list: levels down — reload the page to retry')
+    expect(options(await picker())).toEqual(['a/x'])
+  })
+
+  it('[UI-16] names the HTTP status when the level read gives no detail', async () => {
+    stub({ levels: null, levelsDetail: '' })
+    expect((await screen.findByRole('alert')).textContent).toBe('Cannot read the repo list: HTTP 500 — reload the page to retry')
+  })
+
+  it('[UI-16] shows the level read error when no read gives a repo', async () => {
+    stub({ priorities: null, levels: null })
+    await waitFor(() => expect(screen.getAllByRole('alert').map((a) => a.textContent)).toContain('Cannot read the repo list: levels down — reload the page to retry'))
+  })
+
+  it('[UI-16] says the server is unreachable when the level read gets no answer', async () => {
+    stub({ levels: 'gone' })
+    expect((await screen.findByRole('alert')).textContent).toBe(SERVER_DOWN)
   })
 })
