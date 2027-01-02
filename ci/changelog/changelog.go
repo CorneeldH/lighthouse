@@ -16,8 +16,8 @@ import (
 )
 
 var (
-	types      = []string{"added", "changed", "fixed", "removed", "internal"}
-	releasable = types[:4]
+	types      = []string{"security", "added", "changed", "fixed", "removed", "internal"}
+	releasable = types[:5]
 )
 
 const (
@@ -28,7 +28,7 @@ const (
 var (
 	tagRe      = regexp.MustCompile(`^v(\d+)\.(\d+)\.(\d+)$`)
 	orderRe    = regexp.MustCompile(`^(.+)-(\d+)$`)
-	groupTypes = []string{"added", "changed", "fixed", "removed"}
+	groupTypes = []string{"security", "added", "changed", "fixed", "removed"}
 )
 
 // fragment is one parsed changelog fragment.

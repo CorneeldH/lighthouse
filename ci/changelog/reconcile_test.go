@@ -173,3 +173,14 @@ func TestRunReconcilePrintsAction(t *testing.T) {
 		t.Errorf("bad branch: code=%d, want usage error 2", code)
 	}
 }
+
+func TestReleasableOpenCountsSecurity(t *testing.T) {
+	root := taggedRepo(t, map[string]string{"i.md": "internal"})
+	git(t, root, "checkout", "-q", "-b", "release/v0.2")
+	write(t, filepath.Join(root, "changelog.d", "s.md"), "---\ntype: security\n---\nPatched.\n")
+	commit(t, root, "fix: patch (#8)")
+	s, err := loadState(root, "release/v0.2")
+	if err != nil || !s.ReleasableOpen {
+		t.Fatalf("state = %+v, %v; want ReleasableOpen for a security fragment", s, err)
+	}
+}

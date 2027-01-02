@@ -331,7 +331,7 @@ func runCheck(root, base, head string, stderr io.Writer) int {
 	}
 	if len(added) == 0 {
 		sayf(stderr, "no new fragment in %s/: add one (see docs/releasing.md), "+
-			"type `internal` if the change needs no changelog entry\n", fragmentDir)
+			"type `security` for a fix of a known vulnerability, type `internal` if the change needs no changelog entry\n", fragmentDir)
 		return 1
 	}
 	return 0

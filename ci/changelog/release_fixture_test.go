@@ -35,7 +35,7 @@ func copyTree(t *testing.T, src, dst string) {
 // in three real releases. Each testdata directory holds the fragments, the CHANGELOG.md before
 // and after, the notes and a meta file (previous tag, then date).
 func TestReleaseFixture(t *testing.T) {
-	for _, tag := range []string{"v0.16.2", "v0.17.0", "v0.18.0"} {
+	for _, tag := range []string{"v0.16.2", "v0.17.0", "v0.18.0", "v99.0.0"} {
 		t.Run(tag, func(t *testing.T) { checkReleaseFixture(t, tag) })
 	}
 }

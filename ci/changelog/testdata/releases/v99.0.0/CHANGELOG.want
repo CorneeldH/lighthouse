@@ -1,0 +1,21 @@
+# Changelog
+
+All notable changes to lighthouse. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); how versions are
+chosen is in [docs/releasing.md](docs/releasing.md). The release workflow writes the sections below from the
+fragments in `changelog.d/`; never edit a released section by hand.
+
+## [v99.0.0] - 2027-01-02
+
+### Security
+
+- Bump `example` to fix a known vulnerability.
+
+### Added
+
+- New example feature.
+
+## [v0.18.0] - 2026-11-19
+
+### Added
+
+- Old entry.

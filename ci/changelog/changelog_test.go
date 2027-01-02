@@ -53,7 +53,7 @@ func TestParseFragment(t *testing.T) {
 		{"noOpeningLine", "type: fixed\n---\nx\n", "", "first line must be exactly `---`"},
 		{"notClosed", "---\ntype: fixed\nx\n", "", "front matter is not closed by a `---` line"},
 		{"emptyText", "---\ntype: fixed\n---\n   \n", "", ": empty text"},
-		{"unknownType", "---\ntype: bugfix\n---\nx\n", "", "unknown type 'bugfix', expected one of added, changed, fixed, removed, internal"},
+		{"unknownType", "---\ntype: bugfix\n---\nx\n", "", "unknown type 'bugfix', expected one of security, added, changed, fixed, removed, internal"},
 		{"twoTypes", "---\ntype: fixed\ntype: added\n---\nx\n", "", "must hold exactly one line `type: <type>`, found 2"},
 		{"extraKey", "---\ntype: fixed\nscope: cli\n---\nx\n", "", "found 2"},
 		{"otherKey", "---\nscope: cli\n---\nx\n", "", "unknown front matter line 'scope: cli', only `type:` is allowed"},
@@ -163,7 +163,7 @@ func TestCheck(t *testing.T) {
 	tests := []checkCase{
 		{"noFragmentAdded", func(t *testing.T, root string) {
 			write(t, filepath.Join(root, "code.go"), "package b\n")
-		}, 1, "no new fragment in changelog.d/: add one (see docs/releasing.md), type `internal` if the change needs no changelog entry\n"},
+		}, 1, "no new fragment in changelog.d/: add one (see docs/releasing.md), type `security` for a fix of a known vulnerability, type `internal` if the change needs no changelog entry\n"},
 		{"modifiedFragmentIsNotNew", func(t *testing.T, root string) {
 			write(t, filepath.Join(root, "changelog.d", "old.md"), "---\ntype: added\n---\nEdited.\n")
 		}, 1, "no new fragment"},
@@ -413,5 +413,30 @@ func TestReleaseRefusesExistingTag(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "changelog.d", "a.md")); err != nil {
 		t.Errorf("fragment removed: %v", err)
+	}
+}
+
+func TestCheckAcceptsSecurityFragment(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "x.md")
+	write(t, p, "---\ntype: security\n---\nBump x to fix CVE-1.\n")
+	got, err := parseFragment(p)
+	if err != nil || got.typ != "security" {
+		t.Fatalf("parseFragment = %+v, %v; want type security", got, err)
+	}
+}
+
+func TestRenderSectionSecurityFirst(t *testing.T) {
+	frags := []fragment{{typ: "added", text: "New."}, {typ: "security", text: "Patched."}}
+	want := "## [v0.2.0] - 2026-10-27\n\n### Security\n\n- Patched.\n\n### Added\n\n- New.\n"
+	if got := renderSection("v0.2.0", "2026-10-27", frags); got != want {
+		t.Fatalf("renderSection =\n%q\nwant\n%q", got, want)
+	}
+}
+
+func TestReleaseWithOnlySecurityFragment(t *testing.T) {
+	root := releaseRoot(t, map[string]string{"a.md": "security"}, preamble+oldRelease, true)
+	tag, err := release(root, "v0.2.0", "2026-10-27", []string{"v0.1.6"}, nil, nil)
+	if err != nil || tag != "v0.2.0" {
+		t.Fatalf("release = %q, %v; want v0.2.0", tag, err)
 	}
 }

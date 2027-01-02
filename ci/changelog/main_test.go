@@ -100,7 +100,7 @@ func TestRunReleaseError(t *testing.T) {
 func TestRunReleaseFragmentError(t *testing.T) {
 	root := taggedRepo(t, map[string]string{"a.md": "bugfix"})
 	code, stdout, stderr := runCLI("release", "--version", "v0.1.7", "--root", root)
-	want := filepath.Join(root, "changelog.d", "a.md") + ": unknown type 'bugfix', expected one of added, changed, fixed, removed, internal\n"
+	want := filepath.Join(root, "changelog.d", "a.md") + ": unknown type 'bugfix', expected one of security, added, changed, fixed, removed, internal\n"
 	if code != 1 || stdout != "" || stderr != want {
 		t.Fatalf("code=%d stdout=%q stderr=%q, want 1, empty and %q", code, stdout, stderr, want)
 	}
