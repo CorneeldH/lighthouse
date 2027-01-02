@@ -61,7 +61,7 @@ func TestOutcomeOf(t *testing.T) {
 }
 
 // runLines are the run logbook lines in the file at path; none when there is no file.
-func runLines(t *testing.T, path string) []levellog.RunEntry {
+func runLines(t testing.TB, path string) []levellog.RunEntry {
 	t.Helper()
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -82,7 +82,7 @@ func runLines(t *testing.T, path string) []levellog.RunEntry {
 }
 
 // sharedRuns are the lines of the run logbook of env's repository.
-func sharedRuns(t *testing.T, env Env) []levellog.RunEntry {
+func sharedRuns(t testing.TB, env Env) []levellog.RunEntry {
 	t.Helper()
 	dir, err := levellog.Dir()
 	if err != nil {

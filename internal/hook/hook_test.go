@@ -32,7 +32,7 @@ func call(t *testing.T, name, session string, env Env) (int, string, string) {
 	return code, out.String(), errOut.String()
 }
 
-func register(t *testing.T, name string, f Func) {
+func register(t testing.TB, name string, f Func) {
 	t.Helper()
 	mu.Lock()
 	registry[name] = f
@@ -44,7 +44,7 @@ func register(t *testing.T, name string, f Func) {
 	})
 }
 
-func newEnv(t *testing.T, manifest, binary string) Env {
+func newEnv(t testing.TB, manifest, binary string) Env {
 	t.Helper()
 	return Env{Root: t.TempDir(), ManifestVersion: manifest, BinaryVersion: binary, StateDir: t.TempDir()}
 }
@@ -391,7 +391,7 @@ func TestNamesListsRegistered(t *testing.T) {
 }
 
 // logEnv is an env whose root is a git repository, with the logbook in a private state dir.
-func logEnv(t *testing.T) Env {
+func logEnv(t testing.TB) Env {
 	t.Helper()
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	t.Setenv("LIGHTHOUSE_CONTROLLER_RUN", "")
