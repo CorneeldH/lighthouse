@@ -26,6 +26,13 @@ const slotInterval = time.Second
 // selectorLine is a summary line of a selector: `gate-<name>:` or `gate:`.
 var selectorLine = regexp.MustCompile(`^gate(-[A-Za-z0-9_.-]+)?:`)
 
+// modePR is the mode of the gate before a PR create: its runs are not part of the history.
+const modePR = "pr"
+
+// RunRecorder notes one genuine run of the tests in root: red when they failed. It has no error
+// to return: the gate is fail-open and a history that cannot be written must not show.
+type RunRecorder func(root, mode string, red bool)
+
 // Row is one root to test. An empty Base is a row of pre, without LIGHTHOUSE_GATE_BASE, _HEAD and
 // _FILES.
 type Row struct{ Root, Base, Head string }
@@ -57,6 +64,9 @@ type Gate struct {
 	Exec       func(dir string, env, argv []string) (stdout, stderr string, code int, err error)
 	// Trace, when set, gets one line "deadline" when the deadline is set (LIGHTHOUSE_GATE_TRACE).
 	Trace string
+	// Record, when set, gets every genuine run of pre and post (green, or tests red), never a run
+	// that could not check and never a pr run. A failure of it changes nothing.
+	Record RunRecorder
 	// Start, when set, replaces the clock in the deadline (LIGHTHOUSE_GATE_START).
 	Start *int64
 
@@ -572,6 +582,7 @@ func writeChangedFiles(row Row, path string) error {
 // stays green, also with a delta from a neighbouring gate. nil is green.
 func (g *Gate) verdict(status int, output, root string, s *settings, brake Brake, oom, high int64, failLine string) *Result {
 	if status == 0 {
+		g.record(root, false)
 		return nil
 	}
 	var b strings.Builder
@@ -619,9 +630,19 @@ func (g *Gate) verdict(status int, output, root string, s *settings, brake Brake
 	if g.Mode == "pr" {
 		failLine += "\nFirst error: " + firstError(output)
 	}
+	g.record(root, true)
 	b.WriteString(failLine + "\n" + s.hint + "\n\n" + output + "\n")
 	res := block(reasonTestsRed, &b, "fix what the output above shows and commit the fix, then run the blocked command again; do not skip the gate.")
 	return &res
+}
+
+// record hands a genuine run to the recorder; a panic of it is swallowed.
+func (g *Gate) record(root string, red bool) {
+	if g.Record == nil || g.Mode == modePR {
+		return
+	}
+	defer func() { _ = recover() }()
+	g.Record(root, g.Mode, red)
 }
 
 var errorLine = regexp.MustCompile(`(?i)fail|error|panic`)

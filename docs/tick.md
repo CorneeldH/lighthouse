@@ -1679,7 +1679,18 @@ body als comment; na een update blijven alleen de machineregels van eerdere voor
 (60000 tekens) is een fout, geen afgekapt issue.
 
 **Wat de job niet doet.** Niets uitzetten, opheffen of aanpassen: dat beslist een mens, de strategie staat
-in `strategie/S6`. Deel 2 van #853 volgt.
+in `strategie/S6`.
+
+**Secties en tests (#1344).** Per verplichte sectie (`evidence`, `no-issue`, `changelog-fragment`) trekt de audit een
+steekproef van hooguit 5 gemergde PR's; Codex oordeelt per PR en is verplicht: zonder Codex is de sectie
+`unmeasured` met een reden, nooit 0. De rechter draait met een schone `CODEX_HOME`, 2 minuten per aanroep
+en 10 minuten in totaal, alleen in de audit en nooit in een hook. De steekproef leest de gemergde PR's van de laatste 92 dagen (een kwartaal, of vanaf de installatie of `--since` als dat later is); de testgeschiedenis valt daar niet onder. De PR-bestanden voor de sectie
+`changelog-fragment` komen per PR met één aanroep, nieuwste merge eerst en tot er 5 PR's met een fragment zijn, alleen van GitHub (elders: `not supported on this forge`).
+Het beslisissue noemt de kandidaten uit de steekproef per `section:<naam>#<pr>` als bewijs voor een mens;
+er gaat niets vanzelf uit. Tests komen uit de geschiedenis van de testpoort (`test_gate_runs` in
+`lighthouse.db`): die begint bij de uitrol, telt alleen interactieve sessies (een controller-run kan de
+database niet schrijven), telt per poortrun en niet per test, telt een run waarin elke selector oversloeg toch
+als `ran` (bekende overschatting) en legt een `COULD NOT CHECK`-run niet vast.
 
 ## Job `map-review`
 
