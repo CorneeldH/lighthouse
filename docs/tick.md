@@ -1969,7 +1969,7 @@ ziet de uitzondering van #1004 een blocker op Controller.
 ### Waar je de meldingen ziet
 
 - **Inbox, stapel *Contradictions*.** `GET /api/inbox` draagt `contradictions` en `contradictions_unchecked`
-  naast de stapels *Needs action* en *Needs session*; de pagina toont ze als een eigen stapel met per
+  naast de stapels *Needs action now* en *Needs session now*; de pagina toont ze als een eigen stapel met per
   melding de reden en het herstelcommando om te kopiëren. De stapel leest alleen de laatste meting en
   wacht nooit. `lighthouse inbox` leest ze vers; een repo waarvan die lezing mislukt geeft één regel
   `all` met reden `lezing mislukt: <fout>`, zoals de server, en de rest van de inbox blijft staan. Een
