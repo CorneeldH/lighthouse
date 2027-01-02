@@ -13,7 +13,7 @@
 // updates the map: no closed issue is still planned on it, and the map file is touched. A PR that
 // touches the map or a Go file of this command also gets the main mode check, so a planned item
 // naming a wrong or closed issue, or a broken command, is red in the PR and not only later on
-// `main` (the anti-goal of the spec). That takes precedence over "a PR that closes no loop issue
+// `main` (the anti-goal of the spec). That takes precedence over "a PR that delivers no loop issue
 // is green without further check", which is about the closing-issue check only.
 //
 // Both read GitHub through `gh`, the repository from GITHUB_REPOSITORY (default
@@ -123,7 +123,7 @@ func check(prMode bool, pr int, repo, root string, gh ghClient) (found []string,
 	// A controller run writes `Refs #n` with an Evidence table; the merge does not close the
 	// issue, but the PR delivers it when the table covers every criterion.
 	for _, nr := range prbody.RefsTargets(body) {
-		if closed[nr] {
+		if closed[nr] || !prbody.HasEvidenceBlock(body, nr) {
 			continue
 		}
 		issueBody, isLoop, err := gh.LoopIssue(repo, nr)
@@ -148,9 +148,9 @@ func check(prMode bool, pr int, repo, root string, gh ghClient) (found []string,
 		}
 		found = append(found, Problems(chain, open)...)
 	}
-	ok = fmt.Sprintf("loop roadmap: PR #%d closes %d loop issues, map in step", pr, len(closed))
+	ok = fmt.Sprintf("loop roadmap: PR #%d delivers %d loop issues, map in step", pr, len(closed))
 	if len(closed) == 0 {
-		ok = fmt.Sprintf("loop roadmap: PR #%d closes no loop issue", pr)
+		ok = fmt.Sprintf("loop roadmap: PR #%d delivers no loop issue", pr)
 	}
 	return found, ok, nil
 }
