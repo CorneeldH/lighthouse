@@ -38,6 +38,7 @@ func Build(root string, opts Options, now time.Time) (Report, error) {
 		}
 		in.Sections = sectionSamples(opts, root, parseTime(lr.Since), now)
 		in.Tests = testHistory(contextOf(opts), root, historySince(opts.Since, lr.Since))
+		readSkillCost(contextOf(opts), root, historySince(opts.Since, lr.Since), &in)
 	}
 	return Assess(in, opts.Since, now), nil
 }

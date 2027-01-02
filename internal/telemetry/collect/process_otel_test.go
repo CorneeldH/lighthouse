@@ -45,7 +45,7 @@ func transcriptS(branch string) Source {
 	skill := `[{"type":"text","text":"Base directory for this skill: /home/u/.claude/plugins/cache/x/superpowers/5.1.0/skills/subagent-driven-development\nbody\nARGUMENTS: 7"}]`
 	return source(otelSID, base.Add(4*time.Hour),
 		tline{min: 0, branch: branch},
-		tline{min: 0, branch: branch, extra: skill},
+		tline{min: 0, branch: branch, extra: skill, meta: true},
 		tline{min: 1, branch: branch, id: "m1", model: known, out: 50})
 }
 

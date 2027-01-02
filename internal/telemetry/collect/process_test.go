@@ -58,6 +58,7 @@ type tline struct {
 	write  string // file_path of a Write tool use
 	ask    string // tool-use id of an AskUserQuestion tool use
 	extra  string // spliced into the content blocks of a user line, e.g. a skill text
+	meta   bool   // isMeta of a user line, as on a skill text
 }
 
 func (l tline) json(sid string) string {
@@ -67,8 +68,8 @@ func (l tline) json(sid string) string {
 		if l.extra != "" {
 			content = l.extra
 		}
-		return fmt.Sprintf(`{"type":"user","sessionId":%q,"gitBranch":%q,"timestamp":%q,"message":{"role":"user","content":%s}}`,
-			sid, l.branch, ts, content)
+		return fmt.Sprintf(`{"type":"user","isMeta":%t,"sessionId":%q,"gitBranch":%q,"timestamp":%q,"message":{"role":"user","content":%s}}`,
+			l.meta, sid, l.branch, ts, content)
 	}
 	content := `[{"type":"text","text":"x"}]`
 	if l.write != "" {
@@ -398,7 +399,7 @@ func TestProcessMissingValuesNull(t *testing.T) {
 	}
 	// With a skill load and a sidecar the values arrive.
 	skill := `[{"type":"text","text":"Base directory for this skill: /home/u/.claude/plugins/cache/x/superpowers/5.1.0/skills/subagent-driven-development\nbody\nARGUMENTS: 7"}]`
-	lines := append(sessionBranchLines(), tline{min: 1, branch: "issue-7-x", extra: skill})
+	lines := append(sessionBranchLines(), tline{min: 1, branch: "issue-7-x", extra: skill, meta: true})
 	if err := AppendSidecar(dir, "s1", Observation{At: base, LighthouseVersion: "0.9.1", PackVersion: "0.9.0"}); err != nil {
 		t.Fatal(err)
 	}

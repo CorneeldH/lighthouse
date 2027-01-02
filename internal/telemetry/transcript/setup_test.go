@@ -15,6 +15,9 @@ func strVal(p *string) string {
 	return *p
 }
 
+// meta marks a line as a meta line, as Claude Code marks a skill body.
+const meta = `"isMeta":true,`
+
 // line builds a bare line with extra top-level JSON members spliced in.
 func line(typ, at, extra string, content string) string {
 	return fmt.Sprintf(`{"type":%q,%s"sessionId":"s1","timestamp":%q,"message":{"content":%s}}`, typ, extra, at, content)
@@ -95,23 +98,23 @@ func TestSetupEmptyIsNil(t *testing.T) {
 func TestSetupSuperpowersVersionFromBaseDirectory(t *testing.T) {
 	one := mustParse(t, f("s.jsonl",
 		line("user", "2026-01-01T10:00:00Z", "", command("superpowers:brainstorming")),
-		line("user", "2026-01-01T10:00:01Z", "", skillText("/h/superpowers/7.0.2/skills/brainstorming", "body", "")),
+		line("user", "2026-01-01T10:00:01Z", meta, skillText("/h/superpowers/7.0.2/skills/brainstorming", "body", "")),
 	))
 	if got := strVal(one.SetupBetween(time.Time{}, time.Time{}).SuperpowersVersion); got != "7.0.2" {
 		t.Fatalf("version = %s", got)
 	}
 	two := mustParse(t, f("s.jsonl",
 		line("user", "2026-01-01T10:00:00Z", "", command("superpowers:brainstorming")),
-		line("user", "2026-01-01T10:00:01Z", "", skillText("/h/superpowers/7.0.1/skills/brainstorming", "body", "")),
+		line("user", "2026-01-01T10:00:01Z", meta, skillText("/h/superpowers/7.0.1/skills/brainstorming", "body", "")),
 		line("user", "2026-01-01T10:00:02Z", "", command("superpowers:writing-plans")),
-		line("user", "2026-01-01T10:00:03Z", "", skillText("/h/superpowers/7.0.2/skills/writing-plans", "body", "")),
+		line("user", "2026-01-01T10:00:03Z", meta, skillText("/h/superpowers/7.0.2/skills/writing-plans", "body", "")),
 	))
 	if got := strVal(two.SetupBetween(time.Time{}, time.Time{}).SuperpowersVersion); got != "7.0.2" {
 		t.Fatalf("last version = %s", got)
 	}
 	none := mustParse(t, f("s.jsonl",
 		line("user", "2026-01-01T10:00:00Z", "", command("lighthouse-write-pr")),
-		line("user", "2026-01-01T10:00:01Z", "", skillText("/h/.claude/skills/lighthouse-write-pr", "body", "")),
+		line("user", "2026-01-01T10:00:01Z", meta, skillText("/h/.claude/skills/lighthouse-write-pr", "body", "")),
 	))
 	if s := none.SetupBetween(time.Time{}, time.Time{}); s.SuperpowersVersion != nil {
 		t.Fatalf("version = %s, want nil", strVal(s.SuperpowersVersion))
@@ -123,7 +126,7 @@ func TestSetupLane(t *testing.T) {
 		short := name[strings.Index(name, ":")+1:]
 		return []string{
 			line("user", at, "", command(name)),
-			line("user", at, "", skillText("/h/superpowers/7.0.2/skills/"+short, "body "+short, "")),
+			line("user", at, meta, skillText("/h/superpowers/7.0.2/skills/"+short, "body "+short, "")),
 		}
 	}
 	lane := func(lines ...string) string {
@@ -153,7 +156,7 @@ func TestSetupLaneFromSkillToolUse(t *testing.T) {
 	r := mustParse(t, f("s.jsonl",
 		line("assistant", "2026-01-01T10:00:00Z", "", tu),
 		line("user", "2026-01-01T10:00:01Z", "", `[{"type":"tool_result","content":"Launching skill"}]`),
-		line("user", "2026-01-01T10:00:02Z", "", skillText("/h/superpowers/7.0.2/skills/subagent-driven-development", "body", "")),
+		line("user", "2026-01-01T10:00:02Z", meta, skillText("/h/superpowers/7.0.2/skills/subagent-driven-development", "body", "")),
 	))
 	if got := strVal(r.SetupBetween(time.Time{}, time.Time{}).Lane); got != "sdd" {
 		t.Fatalf("lane = %s", got)
@@ -173,7 +176,7 @@ func TestSkillsHashIgnoresWorktreeAndArguments(t *testing.T) {
 	mk := func(base, body, args string) []string {
 		return []string{
 			line("user", "2026-01-01T10:00:00Z", "", command("lighthouse-write-pr")),
-			line("user", "2026-01-01T10:00:01Z", "", skillText(base, body, args)),
+			line("user", "2026-01-01T10:00:01Z", meta, skillText(base, body, args)),
 		}
 	}
 	a := hashOf(t, mk("/wt/one/.claude/skills/x", "same text", "123")...)
@@ -190,7 +193,7 @@ func TestSkillsHashIgnoresWorktreeAndArguments(t *testing.T) {
 func TestSetupInheritsSkillsFromEarlierWindow(t *testing.T) {
 	r := mustParse(t, f("s.jsonl",
 		line("user", "2026-01-01T10:00:00Z", "", command("superpowers:executing-plans")),
-		line("user", "2026-01-01T10:00:01Z", "", skillText("/h/superpowers/7.0.2/skills/executing-plans", "body", "")),
+		line("user", "2026-01-01T10:00:01Z", meta, skillText("/h/superpowers/7.0.2/skills/executing-plans", "body", "")),
 		asst("m1", "", "model-a", "2026-01-01T11:00:00Z", use(1, 5, 0, 0), ""),
 	))
 	s := r.SetupBetween(ts("2026-01-01T10:30:00Z"), time.Time{})
@@ -222,7 +225,7 @@ func TestSetupStaleCommandDoesNotStealSkillName(t *testing.T) {
 	r := mustParse(t, f("s.jsonl",
 		line("user", "2026-01-01T10:00:00Z", "", command("clear")),
 		line("user", "2026-01-01T10:00:01Z", "", command("superpowers:executing-plans")),
-		line("user", "2026-01-01T10:00:02Z", "", skillText("/h/superpowers/7.0.2/skills/executing-plans", "body", "")),
+		line("user", "2026-01-01T10:00:02Z", meta, skillText("/h/superpowers/7.0.2/skills/executing-plans", "body", "")),
 	))
 	if got := strVal(r.SetupBetween(time.Time{}, time.Time{}).Lane); got != "native" {
 		t.Fatalf("lane = %s, want native", got)
@@ -231,13 +234,13 @@ func TestSetupStaleCommandDoesNotStealSkillName(t *testing.T) {
 
 func TestSetupLaneFromBaseDirectoryFallback(t *testing.T) {
 	r := mustParse(t, f("s.jsonl",
-		line("user", "2026-01-01T10:00:00Z", "", skillText("/h/superpowers/7.0.2/skills/subagent-driven-development", "body", "")),
+		line("user", "2026-01-01T10:00:00Z", meta, skillText("/h/superpowers/7.0.2/skills/subagent-driven-development", "body", "")),
 	))
 	if got := strVal(r.SetupBetween(time.Time{}, time.Time{}).Lane); got != "sdd" {
 		t.Fatalf("lane = %s, want sdd", got)
 	}
 	other := mustParse(t, f("s.jsonl",
-		line("user", "2026-01-01T10:00:00Z", "", skillText("/h/.claude/skills/executing-plans", "body", "")),
+		line("user", "2026-01-01T10:00:00Z", meta, skillText("/h/.claude/skills/executing-plans", "body", "")),
 	))
 	if got := strVal(other.SetupBetween(time.Time{}, time.Time{}).Lane); got != "<nil>" {
 		t.Fatalf("non-superpowers skill gave lane %s", got)
@@ -260,10 +263,10 @@ func TestSetupLastWinsByTimeAcrossFiles(t *testing.T) {
 	// after it, holds an OLDER sdd load (10:01). The newest line must win.
 	r := mustParse(t,
 		f("s.jsonl",
-			line("user", "2026-01-01T10:05:00Z", "", skillText("/h/superpowers/7.0.2/skills/executing-plans", "body", "")),
+			line("user", "2026-01-01T10:05:00Z", meta, skillText("/h/superpowers/7.0.2/skills/executing-plans", "body", "")),
 		),
 		f("s/subagents/agent-a.jsonl",
-			line("user", "2026-01-01T10:01:00Z", "", skillText("/h/superpowers/7.0.1/skills/subagent-driven-development", "body", "")),
+			line("user", "2026-01-01T10:01:00Z", meta, skillText("/h/superpowers/7.0.1/skills/subagent-driven-development", "body", "")),
 		),
 	)
 	s := r.SetupBetween(time.Time{}, time.Time{})

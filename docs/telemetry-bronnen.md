@@ -3,7 +3,8 @@
 Besluit en stand van stap 1; het architectuuroverzicht staat in [server](architecture/server.md) en [dispatcher](architecture/dispatcher.md). Termen als lane en trajectory staan in de [woordenlijst](woordenlijst.md).
 
 Claude Code blijft bij de transcriptparser (`internal/telemetry/transcript`), die bevroren is: geen
-nieuwe harness, geen nieuwe velden, bugs blijven gerepareerd. Codex en OpenCode komen van agentsview,
+nieuwe harness, bugs blijven gerepareerd. De ene bewuste uitbreiding is de
+[skillmarkering per bericht](#tokens-en-kosten-per-skill-1265). Codex en OpenCode komen van agentsview,
 de transcriptbron van stap 1: `internal/agentsview` is de client, `internal/telemetry/reading` de
 neutrale `Reading` die beide routes vullen, en `internal/cli/telemetry_collect_agentsview.go` de
 pas die de sessies van een repo opvraagt, een kindsessie in zijn wortelsessie samenvoegt en elke
@@ -35,6 +36,47 @@ klaar zijn, kan bij `--since-last` ongescoord blijven. De fixture is schema-conf
 echte instantie is niet getoetst. Levert de API de velden niet meer, dan is `get_quality_signals`
 (MCP, 1a) de terugval, nooit het uitlezen van de SQLite van agentsview. De transcriptparser blijft
 bevroren.
+
+## Tokens en kosten per skill (#1265)
+
+De parser markeert per bericht bij welke skill het hoort. Daarvoor kreeg hij drie velden:
+`Message.Skill`, `Message.Agent` en `Entry.Prompt`. Reden: alleen het transcript toont waar een skill
+begint en waar de volgende vraag van de gebruiker komt. Bewaard worden namen, nooit tekst. Een
+skilltekst telt daarom alleen als de regel een metaregel is (`isMeta`), het tekstblok met
+`Base directory for this skill:` begint en de naam alleen uit letters, cijfers, `.`, `_`, `:` en `-`
+bestaat. Een regel die die woorden alleen aanhaalt, opent geen venster.
+
+Het venster is vlak, zonder stapel. Het opent waar de tekst van een skill geladen wordt en sluit bij
+de volgende skill of bij de volgende echte prompt. Een toolresultaat, een metaregel (`isMeta`) en een
+machinemelding (`origin.kind` anders dan `human`) zijn geen prompt. Een slash-commando is dat wel: het
+sluit het lopende venster, en de skilltekst op de regel erna opent een nieuw venster. Een subagent
+telt in zijn geheel bij de skill die liep toen hij startte.
+
+`collect` schrijft de sommen per run of sessie, model en skill in de tabel `skill_usage`. De rij met
+skill `''` is de rest: alles buiten een skill. De tabel is lokaal en gaat niet naar de hub. De kosten
+volgen de regels van `usage`, en `collect` prijst ook hier rijen met `NULL` kosten alsnog (de regel
+`repriced <n> usage rows` telt ze niet mee).
+
+Alleen de transcriptbron schrijft `skill_usage`, ook als OTel het gebruik van die run of sessie
+beheert; de sommen per skill kunnen dan afwijken van `usage`. OTel en agentsview kennen geen skills:
+een rest-rij van hen zou dezelfde tokens dubbel tellen. Een Codex- of OpenCode-sessie heeft daarom
+geen verdeling, net als een sessie van vóór deze meting die niet opnieuw gelezen is. De audit
+[`lighthouse coconut-audit`](architecture/product.md) telt ze als gat met de reden
+`no split per skill recorded`.
+
+`--since-last`, dat de SessionStart-hook en de tick gebruiken, slaat ongewijzigde transcripts over,
+dus oude sessies vullen zich niet vanzelf. Eén `lighthouse telemetry collect` zonder `--since-last`,
+per repo, vult de Claude Code-historie waarvan het transcript nog op de machine staat.
+
+Grens: de audit kiest sessies en runs op hun starttijd, niet op het moment van een bericht. Een
+sessie die vóór `--since` begon en daarna een skill uitvoerde, ontbreekt in de sommen per skill en
+in de gaten, ook al telt die aanroep wel bij `ran`.
+
+Grens: de vaste last van skilltekst die elke beurt opnieuw wordt meegestuurd, is niet over de skills
+verdeeld. Die tokens tellen bij het venster van het bericht waarin ze staan.
+
+Grens: een subagentbestand zonder leesbare tijdstempel is niet aan een venster te koppelen. Zijn
+tokens tellen bij de rest, zonder aparte melding.
 
 ## Stap 2: vergelijking (#1086)
 
