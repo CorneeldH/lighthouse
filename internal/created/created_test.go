@@ -163,7 +163,7 @@ func TestEncodeOtelBlocks_sortedAndRoundTrips(t *testing.T) {
 		".claude/settings.json#OTEL_EXPORTER_OTLP_PROTOCOL",
 		".claude/settings.json#OTEL_RESOURCE_ATTRIBUTES",
 		".claude/settings.local.json#OTEL_RESOURCE_ATTRIBUTES",
-		".codex/config.toml#[otel]",
+		"other.toml#[otel]",
 	}
 	c := Created{OtelBlocks: map[string]string{}}
 	for i := len(sortedKeys) - 1; i >= 0; i-- {

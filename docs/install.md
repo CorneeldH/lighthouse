@@ -1056,7 +1056,6 @@ vlak na die over de collector; het antwoord komt in `host.toml`:
 ```toml
 [otel_collector]
 claude_env = true   # false legt het nee vast; zonder sleutel vraagt init
-codex_env = true    # idem voor het Codex-blok hieronder
 ```
 
 **Claude Code.** Init zet deze sleutels onder `env` in `.claude/settings.json`, voor iedereen in de
@@ -1110,18 +1109,19 @@ twee dingen op:
 - `uninstall` verwijdert alleen de sleutels waarvan de waarde nog het record is, en een bestand dat
   init zelf maakte en dat daarna leeg is. Een aangepaste waarde blijft met `kept:`.
 
-**Codex.** Init kan ook een project-lokale `[otel]`-sectie in `.codex/config.toml` zetten, na een
-eigen vraag (`codex_env`): de exporter naar `http://127.0.0.1:4318/v1/logs` en
-`[otel.span_attributes]` met `lighthouse.repo`. Heeft dat bestand al een `[otel]`-sectie van jou, dan
-raakt init het niet aan en noteert het dat. De sectie krijgt een record in `[otel_blocks]`;
-`uninstall` haalt haar weg zolang de tekst nog het record is, anders `kept:`. Met `--yes` slaat init
-de Codex-vraag over, ook bij `codex_env = true`; met `--upgrade` raakt hij het blok nooit aan.
-`[otel.span_attributes]` geldt naar onze onderzoeksnotitie alleen voor geëxporteerde spans
-(`docs/developer/research/notes/2026-12-10-kwaliteitstelemetrie-coding-agents/otel_semconv_en_harnesses.md`);
-logs en metrics dragen `lighthouse.repo` dan niet en de ingest valt terug op correlatie via de sessie.
-De sleutels van het Codex-blok zijn niet tegen een draaiende Codex getest.
+**Codex.** Init zet hier niets voor Codex. Volgens de Codex-documentatie slaat Codex `otel` over in een
+project-lokale `.codex/config.toml`; voeg de sectie zelf toe aan `~/.codex/config.toml`:
 
-**Let op: beperkingen van de harnassen zelf.** Volgens de documentatie negeren beide harnassen
+```toml
+[otel]
+exporter = { otlp-http = { endpoint = "http://127.0.0.1:4318/v1/logs", protocol = "binary" } }
+```
+
+`[otel.span_attributes]` geldt naar onze onderzoeksnotitie alleen voor geëxporteerde spans
+(`docs/developer/research/notes/2026-12-10-kwaliteitstelemetrie-coding-agents/otel_semconv_en_harnesses.md`),
+niet voor logs en metrics.
+
+**Let op: beperkingen van de harnassen zelf.** Volgens de documentatie negeert Claude Code
 dit blok in projectbestanden, zodat het zonder nadere stap mogelijk niets doet:
 
 - Claude Code negeert sinds v2.1.282 in project- en lokale instellingen de OpenTelemetry-exportvariabelen
@@ -1132,14 +1132,11 @@ dit blok in projectbestanden, zodat het zonder nadere stap mogelijk niets doet:
   [Variables Claude Code ignores in env](https://code.claude.com/docs/en/settings-reference#variables-claude-code-ignores-in-env).
   `OTEL_RESOURCE_ATTRIBUTES` staat niet in die lijst. Een sessie zonder `/status`-melding is niet
   bewijs dat het werkt: controleer met `claude doctor` en of de collector data ontvangt.
-- Codex leest project-lokale configuratie alleen in een vertrouwd project en slaat daarin `otel` over;
-  telemetriesleutels horen in `~/.codex/config.toml`. Zie
-  [Codex config-advanced](https://learn.chatgpt.com/docs/config-file/config-advanced).
 
-**Waarschuwing voor collega's.** `.claude/settings.json` (en een gecommit `.codex/config.toml`)
+**Waarschuwing voor collega's.** `.claude/settings.json`
 geldt voor iedereen die de repo pullt, ook zonder draaiende collector en ook met een eigen endpoint in
-zijn gebruikersinstellingen. Of en hoe Claude Code of Codex zo'n projectwaarde toepast, hangt af van
-hun eigen vertrouwens- en voorrangsregels (zie de beperkingen hierboven); waar ze het wel toepassen,
+zijn gebruikersinstellingen. Of en hoe Claude Code zo'n projectwaarde toepast, hangt af van
+zijn eigen vertrouwens- en voorrangsregels (zie de beperkingen hierboven); waar ze het wel toepassen,
 gaat zijn telemetrie naar `127.0.0.1:4318` en ontvangt zijn eigen backend niets meer tot hij de
 collector draait of het blok uit zijn checkout haalt. Commit het blok dus pas als de repo dat samen wil.
 

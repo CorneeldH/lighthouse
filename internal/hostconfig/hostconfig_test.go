@@ -1061,23 +1061,22 @@ func TestLoadOtelCollector_claudeEnv(t *testing.T) {
 	for name, tc := range map[string]struct {
 		body   string
 		claude Tristate
-		codex  Tristate
 	}{
-		"true":   {"[otel_collector]\nclaude_env = true\ncodex_env = false\n", On, Off},
-		"false":  {"[otel_collector]\nclaude_env = false\ncodex_env = true\n", Off, On},
-		"absent": {"[otel_collector]\n", Unset, Unset},
+		"true":   {"[otel_collector]\nclaude_env = true\n", On},
+		"false":  {"[otel_collector]\nclaude_env = false\n", Off},
+		"absent": {"[otel_collector]\n", Unset},
 	} {
 		got, err := LoadOtelCollector(writeHost(t, tc.body))
-		if err != nil || got.ClaudeEnv != tc.claude || got.CodexEnv != tc.codex {
-			t.Errorf("%s: ClaudeEnv, CodexEnv = %v, %v (err %v); want %v, %v",
-				name, got.ClaudeEnv, got.CodexEnv, err, tc.claude, tc.codex)
+		if err != nil || got.ClaudeEnv != tc.claude {
+			t.Errorf("%s: ClaudeEnv = %v (err %v); want %v",
+				name, got.ClaudeEnv, err, tc.claude)
 		}
 	}
 }
 
-func TestLoadOtelCollector_codexEnvWrongType(t *testing.T) {
-	_, err := LoadOtelCollector(writeHost(t, "[otel_collector]\ncodex_env = \"yes\"\n"))
+func TestLoadOtelCollector_claudeEnvWrongType(t *testing.T) {
+	_, err := LoadOtelCollector(writeHost(t, "[otel_collector]\nclaude_env = \"yes\"\n"))
 	if err == nil {
-		t.Fatal("LoadOtelCollector accepted a string codex_env")
+		t.Fatal("LoadOtelCollector accepted a string claude_env")
 	}
 }

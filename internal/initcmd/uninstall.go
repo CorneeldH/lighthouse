@@ -555,65 +555,20 @@ func revertRules(rel string, rules []string, created bool, load func(string) (*p
 // revertOtelBlocks plans the removal of the env keys created.toml records in [otel_blocks]. A key
 // goes when the fingerprint of its value is still the record; an edited value stays with a note.
 // A file that is absent here holds nothing to revert (a record of settings.local.json may be a
-// colleague's). Every file is one *planned, so a file that also holds hooks is written once.
+// colleague's). Only JSON records are reverted. Every file is one *planned, so a file that also holds hooks is written once.
 func revertOtelBlocks(f files, c created.Created, load func(string) (*planned, error)) (notes []string, err error) {
 	for _, rel := range otelRecordFiles(c.OtelBlocks) {
-		switch {
-		case strings.HasSuffix(rel, ".toml"):
-			note, err := revertCodexBlock(rel, slices.Contains(c.Files, rel), c.OtelBlocks[rel+recordSep+otelHeader], load)
-			if err != nil {
-				return nil, err
-			}
-			notes = append(notes, note...)
-		default:
-			made := slices.Contains(c.Files, rel) || slices.Contains(c.LocalFiles, rel)
-			note, err := revertOtelEnv(f, rel, made, c.OtelBlocks, load)
-			if err != nil {
-				return nil, err
-			}
-			notes = append(notes, note...)
+		if !strings.HasSuffix(rel, ".json") {
+			continue
 		}
+		made := slices.Contains(c.Files, rel) || slices.Contains(c.LocalFiles, rel)
+		note, err := revertOtelEnv(f, rel, made, c.OtelBlocks, load)
+		if err != nil {
+			return nil, err
+		}
+		notes = append(notes, note...)
 	}
 	return notes, nil
-}
-
-// revertCodexBlock removes the [otel] span init wrote into the TOML file rel when its text still
-// has the recorded fingerprint; an edited block stays with a note. made says init created rel: it
-// goes when nothing else is left in it.
-func revertCodexBlock(rel string, made bool, record string, load func(string) (*planned, error)) ([]string, error) {
-	p, err := load(rel)
-	if err != nil || !p.existed {
-		return nil, err
-	}
-	content := string(p.new)
-	start, end, ok := otelSpan(content)
-	if !ok {
-		return nil, nil
-	}
-	if otelenv.Fingerprint(content[start:end]) != record {
-		return []string{fmt.Sprintf("kept: %s %s is veranderd; init schreef het", rel, otelHeader)}, nil
-	}
-	rest := dropSpan(content, start, end)
-	p.new = []byte(rest)
-	switch {
-	case made && strings.TrimSpace(rest) == "":
-		p.delete = true
-	case made:
-		return []string{fmt.Sprintf("kept: %s (init created it; it holds other content now)", rel)}, nil
-	}
-	return nil, nil
-}
-
-// dropSpan is content without [start:end] and without the blank line init put before it.
-func dropSpan(content string, start, end int) string {
-	before, after := content[:start], content[end:]
-	if strings.TrimSpace(after) == "" {
-		if strings.TrimSpace(before) == "" {
-			return ""
-		}
-		return strings.TrimRight(before, "\n") + "\n"
-	}
-	return before + strings.TrimLeft(after, "\n")
 }
 
 // otelRecordFiles are the files of the [otel_blocks] keys, sorted and without doubles.

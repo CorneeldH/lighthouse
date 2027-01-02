@@ -5,15 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
-
-	"github.com/BurntSushi/toml"
 
 	"github.com/CorneeldH/lighthouse/internal/created"
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
@@ -36,7 +32,7 @@ const (
 )
 
 // offerOtelEnv writes the environment that sends Claude Code's telemetry to the local collector
-// into the project settings, after offerOtelCollector, and proposes the Codex [otel] section. The shared part goes to the settings file
+// into the project settings, after offerOtelCollector. The shared part goes to the settings file
 // of the run; the user's own OTEL_RESOURCE_ATTRIBUTES, merged, only to a settings.local.json git
 // ignores. --upgrade only maintains what created.toml records and never asks. It reports whether
 // it wrote a file.
@@ -48,12 +44,7 @@ func offerOtelEnv(o Options, in *prompt.Reader, root, repo string) (bool, error)
 	if !ok {
 		return false, nil
 	}
-	wrote, err := offerClaudeEnv(o, in, root, repo, oc)
-	if err != nil {
-		return wrote, err
-	}
-	codex, err := offerCodexOtel(o, in, root, repo, oc)
-	return wrote || codex, err
+	return offerClaudeEnv(o, in, root, repo, oc)
 }
 
 // offerClaudeEnv is the Claude Code half of offerOtelEnv.
@@ -550,140 +541,4 @@ func createFile(path string, content []byte) error {
 		return err
 	}
 	return os.Rename(tmp.Name(), path)
-}
-
-const (
-	codexConfig   = ".codex/config.toml"
-	codexRecord   = codexConfig + recordSep + otelHeader
-	codexEnvKey   = "codex_env"
-	otelHeader    = "[otel]"
-	otelSubPrefix = "otel."
-	codexQuestion = "Zet ook de [otel]-sectie voor Codex in .codex/config.toml? [y/n, Enter beslist niets] "
-	codexNote     = "note: " + codexConfig + " is niet bijgewerkt met de OTel-sectie: "
-)
-
-// codexBlock is the [otel] section of Codex: the local endpoint and the repo, nothing of the user.
-func codexBlock(repo string) string {
-	block := otelHeader + "\nexporter = { otlp-http = { endpoint = " + strconv.Quote(otelenv.LocalEndpoint+"/v1/logs") + ", protocol = \"binary\" } }\n"
-	if repo != "" {
-		block += "\n[otel.span_attributes]\n\"lighthouse.repo\" = " + strconv.Quote(repo) + "\n"
-	}
-	return block
-}
-
-// offerCodexOtel appends the [otel] section to the project-local .codex/config.toml after one
-// question; the answer goes to codex_env in host.toml. Never with --yes or --upgrade, never when
-// created.toml records a block, and a file that has an [otel] section is left alone. It reports
-// whether it wrote a file.
-func offerCodexOtel(o Options, in *prompt.Reader, root, repo string, oc hostconfig.OtelCollector) (wrote bool, err error) {
-	have, found, ok, err := codexPending(o, root, oc)
-	if err != nil || !ok {
-		return false, err
-	}
-	content, existed, ok := loadCodexConfig(o, root)
-	if !ok {
-		return false, nil
-	}
-	if oc.CodexEnv == hostconfig.Unset {
-		on, w, err := codexEnvChosen(o, in)
-		if err != nil || !on {
-			return w, err
-		}
-		wrote = w
-	}
-	w, err := writeCodexBlock(o, root, repo, content, existed, have, found)
-	return wrote || w, err
-}
-
-// codexPending reads created.toml and reports whether the Codex block may still be proposed: not
-// with --yes or --upgrade, not after a no in host.toml and not when created.toml records a block.
-func codexPending(o Options, root string, oc hostconfig.OtelCollector) (have created.Created, found, ok bool, err error) {
-	if o.Yes || o.Upgrade || oc.CodexEnv == hostconfig.Off {
-		return have, false, false, nil
-	}
-	have, found, err = created.Read(root)
-	_, recorded := have.OtelBlocks[codexRecord]
-	return have, found, err == nil && !recorded, err
-}
-
-// loadCodexConfig reads .codex/config.toml; ok is false, with a note, for a file that cannot be
-// read or parsed, or that already has an [otel] section.
-func loadCodexConfig(o Options, root string) (content []byte, existed, ok bool) {
-	content, existed, err := readFile(root, codexConfig)
-	if err != nil {
-		_, _ = fmt.Fprintf(o.Err, codexNote+"%v\n", err)
-		return nil, false, false
-	}
-	var parsed map[string]any
-	if _, err := toml.Decode(string(content), &parsed); err != nil {
-		_, _ = fmt.Fprintf(o.Err, codexNote+"%v\n", err)
-		return nil, false, false
-	}
-	if _, has := parsed["otel"]; has {
-		_, _ = fmt.Fprintln(o.Err, "note: "+codexConfig+" heeft al een [otel]-sectie; init raakt die niet aan")
-		return nil, false, false
-	}
-	return content, existed, true
-}
-
-// codexEnvChosen asks the one question; y and n go into host.toml. wrote reports that write.
-func codexEnvChosen(o Options, in *prompt.Reader) (on, wrote bool, err error) {
-	switch askAnswer(o, in, codexQuestion) {
-	case answerYes:
-		wrote, err = setOtelHostKey(o, codexEnvKey, codexEnvKey+" = true\n")
-		return err == nil, wrote, err
-	case answerNo:
-		wrote, err = setOtelHostKey(o, codexEnvKey, codexEnvKey+" = false\n")
-		return false, wrote, err
-	case answerUnknown:
-		_, _ = fmt.Fprintln(o.Err, "note: antwoord niet herkend; er is niets gewijzigd")
-	}
-	return false, false, nil
-}
-
-// writeCodexBlock appends the block to content, writes the file and records the block.
-func writeCodexBlock(o Options, root, repo string, content []byte, existed bool, have created.Created, found bool) (bool, error) {
-	merged := appendTable(content, codexBlock(repo))
-	start, end, ok := otelSpan(string(merged))
-	if !ok {
-		return false, fmt.Errorf("%s: the [otel] section is not found after the write", codexConfig)
-	}
-	if err := writeProjectFile(filepath.Join(root, filepath.FromSlash(codexConfig)), merged, existed); err != nil {
-		return false, err
-	}
-	_, _ = fmt.Fprintf(o.Out, "Wrote %s.\n", codexConfig)
-	records := maps.Clone(have.OtelBlocks)
-	if records == nil {
-		records = map[string]string{}
-	}
-	records[codexRecord] = otelenv.Fingerprint(string(merged[start:end]))
-	var added []string
-	if !existed {
-		added = []string{codexConfig}
-	}
-	_, err := writeCreatedRecords(o, root, have, found, records, added)
-	return true, err
-}
-
-// otelSpan is the text of the [otel] table of a TOML file together with every table right after
-// it whose name starts with "otel.", up to the next other table and without blank lines at its end.
-func otelSpan(content string) (start, end int, ok bool) {
-	pos, inSpan := 0, false
-	for _, line := range strings.SplitAfter(content, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "[") {
-			name := strings.Trim(withoutComment(trimmed), "[] ")
-			switch {
-			case !inSpan && name == "otel":
-				start, inSpan, ok = pos, true, true
-			case inSpan && !strings.HasPrefix(name, otelSubPrefix):
-				return start, end, ok
-			}
-		}
-		if inSpan && trimmed != "" {
-			end = pos + len(line)
-		}
-		pos += len(line)
-	}
-	return start, end, ok
 }
