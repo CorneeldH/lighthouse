@@ -108,6 +108,11 @@ func check(prMode bool, pr int, repo, root string, gh ghClient) (found []string,
 		}
 		return Problems(chain, issues), fmt.Sprintf("loop roadmap: %d open %s issues, planned items all open", len(issues), label), nil
 	}
+	return checkPR(chain, pr, repo, gh)
+}
+
+// checkPR is the PR mode of check: what a PR delivering `loop` issues leaves undone on the map.
+func checkPR(chain Chain, pr int, repo string, gh ghClient) (found []string, ok string, err error) {
 	closed, err := gh.ClosedLoopIssues(repo, pr)
 	if err != nil {
 		return nil, "", err
