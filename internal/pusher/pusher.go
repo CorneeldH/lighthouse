@@ -254,7 +254,7 @@ func (p *push) pushUnderLock(ctx context.Context, fixPR bool) error {
 		if asked {
 			return p.ask(ctx, q)
 		}
-		if err := p.machineYes(ctx, d, q.verdict, p.pushReturned); err != nil {
+		if err := p.machineYes(ctx, d, q.verdict, p.pushReturned, false); err != nil {
 			return err
 		}
 	}
@@ -599,8 +599,20 @@ func violationText(vs []Violation) string {
 // workflowDiff is the diff of the added and changed files under .github/workflows/ between the
 // merge-base and the SHA, read in the clone: a deleted workflow is no risk.
 func workflowDiff(ctx context.Context, req Request, c Checked) (string, error) {
-	return runGit(ctx, req.CloneDir, nil, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames",
-		"--diff-filter=d", c.MergeBase, c.SHA, "--", workflowDir+"/")
+	return diffWorkflows(ctx, req, c, "--diff-filter=d")
+}
+
+// workflowDiffAll is workflowDiff with the deletions: what the merge step shows, because a
+// workflow the squash removes is a change the reviewer and the human must see. The push route
+// keeps workflowDiff.
+func workflowDiffAll(ctx context.Context, req Request, c Checked) (string, error) {
+	return diffWorkflows(ctx, req, c)
+}
+
+// diffWorkflows is git diff of c under .github/workflows/ with the extra options.
+func diffWorkflows(ctx context.Context, req Request, c Checked, extra ...string) (string, error) {
+	args := append([]string{"diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames"}, extra...)
+	return runGit(ctx, req.CloneDir, nil, append(args, c.MergeBase, c.SHA, "--", workflowDir+"/")...)
 }
 
 // workflowsOf are the changed paths under .github/workflows/, sorted.

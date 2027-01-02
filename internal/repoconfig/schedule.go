@@ -3,6 +3,7 @@ package repoconfig
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -10,7 +11,9 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/CorneeldH/lighthouse/internal/config"
 	"github.com/CorneeldH/lighthouse/internal/cron"
+	"github.com/CorneeldH/lighthouse/internal/versionskew"
 )
 
 // Schedule is one [[schedule]] block. Params stay untyped: the job validates them after Load.
@@ -61,7 +64,7 @@ func schedulesFrom(raws []rawSchedule, md toml.MetaData, c *Controller, path str
 		}
 		checkScheduleName(r, seen, fail)
 		seen[r.Name] = true
-		if !slices.Contains(scheduleJobs, r.Job) {
+		if jobRefused(r.Job, path) {
 			fail("job %q is not one of %s", r.Job, strings.Join(scheduleJobs, ", "))
 		}
 		if _, err := cron.Parse(r.Cron); err != nil {
@@ -76,6 +79,25 @@ func schedulesFrom(raws []rawSchedule, md toml.MetaData, c *Controller, path str
 	}
 	return out, errors.Join(errs...)
 }
+
+// repoNewerThanBinary reports whether the repo of the lighthouse.toml at path was upgraded with a
+// newer lighthouse than this binary: then a job this binary does not know is a job it is too old
+// for, not a typo. The tick planner skips such a schedule and names it (see planRepo).
+func repoNewerThanBinary(path string) bool {
+	return versionskew.Compare(versionskew.RepoVersion(filepath.Dir(path)), config.BinaryVersion()) == versionskew.RepoNewer
+}
+
+// jobRefused reports whether job is a config error: empty, or unknown to this binary in a repo
+// that is not newer than the binary (a typo).
+func jobRefused(job, path string) bool {
+	if slices.Contains(scheduleJobs, job) {
+		return false
+	}
+	return job == "" || !repoNewerThanBinary(path)
+}
+
+// IsKnownScheduleJob reports whether this binary knows job.
+func IsKnownScheduleJob(job string) bool { return slices.Contains(scheduleJobs, job) }
 
 // checkScheduleName reports an empty, malformed or duplicate name through fail.
 func checkScheduleName(r rawSchedule, seen map[string]bool, fail func(string, ...any)) {

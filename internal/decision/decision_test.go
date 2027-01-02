@@ -303,3 +303,16 @@ func TestPointsDesign(t *testing.T) {
 		Answers: []Answer{{ID: AnswerHeadless, Executes: true}, {ID: AnswerHuman}}}
 	checkPoint(t, p, want)
 }
+
+// Red when Base is dropped by JSON or ParseRecord, or an empty Base is written.
+func TestDecisionBaseRoundTrip(t *testing.T) {
+	d := Decision{Point: PointWorkflowMerge, Object: ObjectPR(57, "abc"), Answer: AnswerYes, Decider: KindHuman, Base: "0123abcd"}
+	got, ok := ParseRecord(d.JSON())
+	if !ok || got.Base != "0123abcd" {
+		t.Errorf("ParseRecord Base = %q, %v; want 0123abcd", got.Base, ok)
+	}
+	d.Base = ""
+	if strings.Contains(d.JSON(), `"base"`) {
+		t.Errorf("empty Base is in the JSON: %s", d.JSON())
+	}
+}

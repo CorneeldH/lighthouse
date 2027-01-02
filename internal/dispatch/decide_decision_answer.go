@@ -66,11 +66,27 @@ func (c issueCtx) answerRoute(q *parsed, row runs.Row, pr int, head, reason stri
 func (c issueCtx) askingRow(q *parsed, pr int, head string) (runs.Row, bool) {
 	switch {
 	case mergeQuestion(q.Header):
-		return c.newestAsking(q.Time, func(r runs.Row) bool { return c.asksMerge(r, decision.ObjectPR(pr, head)) })
+		return c.askingMergeRow(decision.ObjectPR(pr, head))
 	case ciRerunQuestion(q.Header):
 		return c.newestAsking(q.Time, func(r runs.Row) bool { return c.asksCIRerun(r, pr, head) })
 	}
 	return c.newestAsking(q.Time, func(r runs.Row) bool { return c.asksDecisions(r, pr, head) })
+}
+
+// askingMergeRow is the newest merge pusher row that closed on the workflow-merge Question about
+// object. It asks for no start before the Question: the pusher posts the Question in the second
+// its row closes on it, and a row and a comment may share a second. The answer already binds
+// through the Question's own point, PR and head and the row's record.
+func (c issueCtx) askingMergeRow(object string) (runs.Row, bool) {
+	var best runs.Row
+	found := false
+	for _, r := range c.repo.History {
+		if !c.asksMerge(r, object) || found && r.StartedAt.Before(best.StartedAt) {
+			continue
+		}
+		best, found = r, true
+	}
+	return best, found
 }
 
 // firstReadable is the first human answer to the comment with id that read reads, with its
@@ -136,7 +152,7 @@ func (c issueCtx) mergeYes(pr int, head string, d decision.Decision, at time.Tim
 	switch {
 	case c.spent(key) || !ok:
 		return planned{}, false
-	case open.HeadSHA != head:
+	case open.HeadSHA != head || !orderGate(c.repo.orderClaim, open):
 		return c.claimDecision(key, open, "", d), true
 	case !c.repo.WorkflowPush:
 		return c.returned("reason_pusher_off", ""), true

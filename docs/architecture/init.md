@@ -122,6 +122,9 @@ uses (`lighthouse.toml`, `host.toml`).
   installed and the hooks only read that file; `init --upgrade --level <name>` switches. The
   runtime side of the stands is in [core](core.md). The `[prevents]` table of a `levels.toml` is
   read at runtime only; init writes nothing of it to `components.toml`.
+- **Required tools per level.** `levelRequires` (`internal/initcmd/select.go`) drops the units whose component is `off` from every requirement, so `gitleaks` (`requires.toml`: `gitleaks = ["secret-scan"]`) is missing on `standard` and `strict`, not on `light`, `internal/initcmd/select_test.go`. `reportAfterWrite` warns about the `[test_gate] command` only when its `testGate` stand (`commit-test-gate`) is not `off`.
+- **Advice for an ignored directory.** For a `dir/` rule `ignoreFix` calls `dirIgnoreAdvice`: git cannot re-include below an ignored directory with a bare `!<path>`, so it prints `!.claude/`, `.claude/*`, then `!.claude/<entry>` per installed entry, and `git check-ignore -q` is then silent (`-v` still prints the matching rule), `internal/initcmd/initcmd_test.go:TestWarnIgnoredAdviceSilencesCheckIgnore`.
+- **Guide against the levels.** `internal/repopins/docs_test.go` ties `docs/site/agents/install.md` to the code: `TestAgentGuideAsksNothingTheLevelTurnsOff`, `TestAgentGuideNamesEveryRequiredTool` and `TestEveryRequiredToolHasInstallPerOS`. The workflow `guide-init` runs the guide's init steps on Linux and in Git Bash on Windows in a repo that ignores `.claude/` (`ci/guide-init.sh`, [product](product.md)).
 - **Worktree-only run.** `Options.WorktreeOnly` writes nothing outside the worktree (no shared git
   dir, `host.toml`, labels or forge settings); `internal/settingspr` uses it. See [server](server.md).
 - **Local mode.** `init --local` (`[init] local`, read by [localinstall](../../internal/localinstall)) keeps `git status` empty: the core block goes to CLAUDE.local.md (with `@AGENTS.md` when only AGENTS.md exists), the hooks to settings.local.json, a `# lighthouse:begin/end` block to `<git-common-dir>/info/exclude`; no workflows, seeds, ignore files or forge security settings; it refuses tracked targets, `--labels`, `--direction` and a normal install, and uninstall undoes it (also when lighthouse.toml is gone: created.toml records the exclude lines). A new linked worktree has none of the ignored files: `init` there (seedWorktree, `internal/initcmd/local.go`) copies lighthouse.toml, the manifest and created.toml byte for byte from the checkout with a local install, runs as an `--upgrade`, and treats a unit the manifest lists but the worktree lacks as a replace, not a conflict (a block edited by hand stays one); the exclude block is in the common git dir already. `lighthouse-start-issue` runs `lighthouse init --upgrade --yes` in a new worktree without lighthouse.toml. Not yet: Codex, OpenCode. Term: [glossary](../woordenlijst.md).
@@ -273,8 +276,7 @@ uses (`lighthouse.toml`, `host.toml`).
 
 ## Rejected approaches
 
-- A plugin (Claude Code, Codex or OpenCode; direction doc, N1): three formats and install routes, per
-  user or host so a clone, CI or controller run lacks it, and it writes no repo files (`AGENTS.md` block, workflows, `lighthouse.toml`).
+- A plugin (Claude Code, Codex or OpenCode; direction doc, N1): three formats and install routes, per user or host so a clone, CI or controller run lacks it, and it writes no repo files (`AGENTS.md` block, workflows, `lighthouse.toml`).
 - An automatic upgrade of a repo; `/lighthouse-upgrade` always starts by hand (N2).
 - Changing the defaults of `paths.specs` and `paths.plans` in the readers: a repo that never upgraded keeps its committed specs; only `init --upgrade` moves it.
 - Registering hooks in exec form (no shell) to avoid Git Bash on Windows: `run.sh` blocks fail-closed when the binary is missing and one shell-form registration serves every platform.
@@ -291,10 +293,8 @@ uses (`lighthouse.toml`, `host.toml`).
 
 - A binary older than the manifest, or a `dev` build, gives no sensible comparison: the `upgrade` skill stops and the tick stays silent.
 - `init` rewrites `.claude/settings.json` through `orderedjson`, so non-canonical formatting is lost; the round-trip tests compare JSON content, not bytes.
-- A piped `y` (`echo y | lighthouse init`) is a typed answer and sets the GitHub security settings
-  with the admin token of the user; init cannot tell a terminal from a pipe.
-- Hook scripts with CRLF line endings fail open (a `run.sh` with CRLF does not start). Git for
-  Windows checks files out as CRLF, which is why reconcile ignores CRLF and init adds the
+- A piped `y` (`echo y | lighthouse init`) is a typed answer and sets the GitHub security settings with the admin token of the user; init cannot tell a terminal from a pipe.
+- Hook scripts with CRLF line endings fail open (a `run.sh` with CRLF does not start). Git for Windows checks files out as CRLF, which is why reconcile ignores CRLF and init adds the
   `.gitattributes` rules. `lighthouse check-hooks` skips binary files (a NUL byte) and files that
   `git check-ignore` names (such as `__pycache__/*.pyc`): `\r\n` is plain data there.
 - On native Windows without Git Bash a `sh` hook silently blocks nothing; `lighthouse check-hooks` is the check for that (see [core](core.md)).

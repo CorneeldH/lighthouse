@@ -283,7 +283,7 @@ func execute(o Options) error {
 	}
 	// The block is no file of the plan (.git/hooks is not tracked): it follows the plan, applied or empty.
 	installBlock(o, root, scan.shipped, scan.block, scan.template)
-	reportAfterWrite(o, root, lookup, desired, plan)
+	reportAfterWrite(o, root, lookup, desired, plan, resolved.Stand("commit-test-gate"))
 	runAudit(o, root, initialized, len(paths))
 	runImportsBaseline(o, root, initialized, len(paths))
 	syncLabels(o, root)
@@ -601,11 +601,13 @@ func skipDiffForLabels(o Options, root, labelsPath string) bool {
 	return onDisk && err == nil
 }
 
-// reportAfterWrite prints the warnings and notes that follow a run, written or not.
-func reportAfterWrite(o Options, root string, lookup packs.Lookup, desired []packs.Unit, plan map[string]*planned) {
+// reportAfterWrite prints the warnings and notes that follow a run, written or not. testGate is the
+// resolved stand of commit-test-gate.
+func reportAfterWrite(o Options, root string, lookup packs.Lookup, desired []packs.Unit, plan map[string]*planned, testGate levels.Stand) {
 	warnSyncFolder(o.Err, root, lookup)
 	warnMissingScripts(o.Err, root, o.files.settings())
-	if cmd, ok, err := lookup("test_gate.command"); err == nil && ok {
+	// With commit-test-gate off the gate never runs, so "fails at every commit" would be noise.
+	if cmd, ok, err := lookup("test_gate.command"); err == nil && ok && testGate != levels.StandOff {
 		warnPytestGate(o.Err, root, cmd)
 	}
 	if !o.files.local {
@@ -1630,8 +1632,65 @@ func warnIgnored(w io.Writer, root string, desired []packs.Unit, plan map[string
 		if len(ps) > 1 {
 			more = fmt.Sprintf(" (and %d more path(s) under this rule)", len(ps)-1)
 		}
-		_, _ = fmt.Fprintf(w, "warning: %s is ignored by git (%s:%s:%s)%s; it will not be committed, so other clones lack it; remove the rule or add a `!` exception for the path and commit the file, or a fresh worktree lacks it (init --upgrade there writes it again)\n", ps[0], r.src, r.line, r.pattern, more)
+		fix := ignoreFix(r.src, r.pattern, ps)
+		_, _ = fmt.Fprintf(w, "warning: %s is ignored by git (%s:%s:%s)%s; it will not be committed, so other clones lack it; %s, or a fresh worktree lacks it (init --upgrade there writes it again)\n", ps[0], r.src, r.line, r.pattern, more, fix)
 	}
+}
+
+// ignoreFix is the advice part of the ignored-path warning for one rule.
+func ignoreFix(src, pattern string, paths []string) string {
+	if lines := dirIgnoreAdvice(pattern, paths); lines != nil {
+		// git cannot re-include a file below an ignored directory with a bare `!<path>`.
+		return fmt.Sprintf("git cannot re-include a file below an ignored directory with a bare `!` line, so after the rule %s in %s add these lines after it, in this order: `%s`; then commit the files", pattern, src, strings.Join(lines, "` `"))
+	}
+	if strings.ContainsAny(pattern, "*?[") {
+		return "a `!` line does not re-include below this pattern, so replace the pattern itself by a rule that leaves the path out, then commit the file"
+	}
+	return "remove the rule or add a `!` exception for the path and commit the file"
+}
+
+// ignoredDirName returns the anchor ("" or "/") and the name of the directory that a `dir/` or
+// `/dir/` pattern, with or without the trailing slash (one plain path segment), ignores.
+func ignoredDirName(pattern string) (anchor, dir string, ok bool) {
+	dir = strings.TrimPrefix(pattern, "/")
+	if dir != pattern {
+		anchor = "/"
+	}
+	dir = strings.TrimSuffix(dir, "/") // the slash is optional: every installed path is below the directory
+	if dir == "" || strings.ContainsAny(dir, "/*?[]!\\ #") {
+		return "", "", false
+	}
+	return anchor, dir, true
+}
+
+// dirIgnoreAdvice returns the gitignore lines that bring paths back below a directory that a
+// `dir/` or `/dir/` rule ignores, or nil for any other pattern. Git cannot re-include a file
+// whose parent directory is ignored, so the lines go level by level: the directory itself,
+// everything directly in it, then each entry init installed there. Proven with real git in
+// TestWarnIgnoredAdviceSilencesCheckIgnore.
+func dirIgnoreAdvice(pattern string, paths []string) []string {
+	anchor, dir, ok := ignoredDirName(pattern)
+	if !ok {
+		return nil
+	}
+	lines := []string{"!" + anchor + dir + "/", anchor + dir + "/*"}
+	seen := map[string]bool{}
+	for _, p := range paths {
+		rest, ok := strings.CutPrefix(p, dir+"/")
+		if !ok {
+			return nil // the rule matches a directory elsewhere in the tree: no advice
+		}
+		first, below, _ := strings.Cut(rest, "/")
+		entry := "!" + anchor + dir + "/" + first
+		if below != "" {
+			entry += "/"
+		}
+		if !seen[entry] {
+			seen[entry] = true
+			lines = append(lines, entry)
+		}
+	}
+	return lines
 }
 
 // labelsTarget is where the taxonomy file goes: [paths] labels of an existing

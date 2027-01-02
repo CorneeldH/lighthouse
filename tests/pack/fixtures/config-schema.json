@@ -327,6 +327,10 @@
   [
    "sensitive_refs.paths",
    "list[str]"
+  ],
+  [
+   "merge.ordered_paths",
+   "list[str]"
   ]
  ],
  "defaults": {
