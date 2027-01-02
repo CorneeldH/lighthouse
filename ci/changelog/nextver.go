@@ -22,14 +22,14 @@ func atoi(s string) int {
 	return n
 }
 
-// calverBase is the {major, minor} of the release line of now's ISO week:
-// {0, (ISO year mod 100)*100 + ISO week}, without a leading zero.
+// calverBase is the {major, minor} of the release line of now's UTC day:
+// {0, (year mod 100)*10000 + month*100 + day}, without a leading zero.
 func calverBase(now time.Time) [2]int {
-	year, week := now.UTC().ISOWeek()
-	return [2]int{0, year%100*100 + week}
+	year, month, day := now.UTC().Date()
+	return [2]int{0, year%100*10000 + int(month)*100 + day}
 }
 
-// calverBranch is the release branch of now's ISO week, `release/v0.JJWW`.
+// calverBranch is the release branch of now's UTC day, `release/v0.JJMMDD`.
 func calverBranch(now time.Time) string {
 	b := calverBase(now)
 	return fmt.Sprintf("release/v%d.%d", b[0], b[1])

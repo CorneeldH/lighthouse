@@ -92,9 +92,9 @@ func fragmentsOnLiveBranches(root string, tags, branches []string) (map[string]b
 }
 
 // decideSplit says what a split run at now does for kind (minor or major): `split <branch> <rc-tag>`
-// for a new release branch, or `skip <reason>`. A minor split cuts the branch of now's ISO week,
-// once per week, in the first run that finds a releasable fragment on main that is on no open
-// release branch yet; a major split names the next major and has no week check.
+// for a new release branch, or `skip <reason>`. A minor split cuts the branch of now's UTC day,
+// once per day, in the first run that finds a releasable fragment on main that is on no open
+// release branch yet; a major split names the next major and has no day check.
 func decideSplit(root, kind string, now time.Time) (string, error) {
 	tags, err := allTags(root)
 	if err != nil {
@@ -109,7 +109,7 @@ func decideSplit(root, kind string, now time.Time) (string, error) {
 		branch = calverBranch(now)
 		b := calverBase(now)
 		if contains(branches, branch) || contains(tags, fmt.Sprintf("v%d.%d.0", b[0], b[1])) {
-			return "skip already cut this week (" + branch + ")", nil
+			return "skip already cut today (" + branch + ")", nil
 		}
 	}
 	frags, err := readFragments(filepath.Join(root, fragmentDir))
@@ -142,20 +142,20 @@ func decideSplit(root, kind string, now time.Time) (string, error) {
 	return "split " + branch + " " + rc, nil
 }
 
-// refuseNotHigher is a releaseError when the week line base (vX.Y.0) is not above the highest
+// refuseNotHigher is a releaseError when the day line base (vX.Y.0) is not above the highest
 // `vX.Y.Z` tag or release branch, so a clock that runs behind never cuts a lower version.
 func refuseNotHigher(base [2]int, tags, branches []string) error {
-	week := [3]int{base[0], base[1], 0}
+	day := [3]int{base[0], base[1], 0}
 	above := func(v [3]int) bool {
-		return v[0] > week[0] || v[0] == week[0] && (v[1] > week[1] || v[1] == week[1] && v[2] >= week[2])
+		return v[0] > day[0] || v[0] == day[0] && (v[1] > day[1] || v[1] == day[1] && v[2] >= day[2])
 	}
 	name := fmt.Sprintf("v%d.%d.0", base[0], base[1])
 	if v, ok := highestFinal(tags); ok && above(v) {
-		return &releaseError{msg: fmt.Sprintf("week version %s is not higher than tag v%d.%d.%d; refusing to split", name, v[0], v[1], v[2])}
+		return &releaseError{msg: fmt.Sprintf("day version %s is not higher than tag v%d.%d.%d; refusing to split", name, v[0], v[1], v[2])}
 	}
 	for _, b := range branches {
 		if m := branchRe.FindStringSubmatch(b); m != nil && above([3]int{atoi(m[1]), atoi(m[2]), 0}) {
-			return &releaseError{msg: fmt.Sprintf("week version %s is not higher than branch %s; refusing to split", name, b)}
+			return &releaseError{msg: fmt.Sprintf("day version %s is not higher than branch %s; refusing to split", name, b)}
 		}
 	}
 	return nil

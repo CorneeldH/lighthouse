@@ -1,5 +1,5 @@
-# The release train for lighthouse (#582, #1312): once a week, in the first hourly run of the ISO
-# week with something releasable on main, it cuts a release branch release/v0.YYWW off main; every
+# The release train for lighthouse (#582, #1312): once a day, in the first hourly run of the UTC
+# day with something releasable on main, it cuts a release branch release/v0.YYMMDD off main; every
 # hour it then looks at each release/vX.Y and does what its state asks:
 # tag a release candidate, open or close the release PR, open a patch PR for a critical fix, or
 # repeat the release of a merged release PR that got no tag. All decisions are in ci/changelog
@@ -40,9 +40,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Cuts the release branch of this ISO week off main, from the hourly schedule or a dispatch. A
-  # week that already has its branch, or nothing releasable on main, gives no branch, and the run
-  # says so; that makes the hourly repeats within a week harmless.
+  # Cuts the release branch of this UTC day off main, from the hourly schedule or a dispatch. A
+  # day that already has its branch, or nothing releasable on main, gives no branch, and the run
+  # says so; that makes the hourly repeats within a day harmless.
   split:
     if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.action == 'split')
     runs-on: ubuntu-latest
@@ -144,6 +144,8 @@ jobs:
             rel=$(jq -nc --arg b "$ONLY" '[{branch: $b}]')
           else
             now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+            # When the newest vX.Y.Z tag was made, in seconds; 0 without a release.
+            last_release=$(git for-each-ref --sort=-creatordate --format='%(refname:short) %(creatordate:unix)' refs/tags | awk '!n && $1 ~ /^v[0-9]+\.[0-9]+\.[0-9]+$/ {n = $2} END {print n + 0}')
             for ref in $(git for-each-ref --format='%(refname:short)' refs/remotes/origin/release); do
               branch=${ref#origin/}
               if ! printf '%s\n' "$branch" | grep -Eq '^release/v[0-9]+\.[0-9]+$'; then continue; fi
@@ -156,7 +158,7 @@ jobs:
               since=$(git log -1 --format=%cI "${newest:-origin/$branch}")
               if git rev-parse -q --verify "refs/tags/$line.0" >/dev/null; then since=$(git log -1 --format=%cI "origin/$branch"); fi
               since=$(date -u -d "$since" +%Y-%m-%dT%H:%M:%SZ)
-              pulls=$(gh pr list --repo "$REPO" --base "$branch" --state all --limit 100 --json title,state,mergedAt,closedAt,headRefOid,comments)
+              pulls=$(gh pr list --repo "$REPO" --base "$branch" --state all --limit 100 --json title,state,createdAt,mergedAt,closedAt,headRefOid,comments)
               open=$(jq '[.[] | select(.state == "OPEN" and (.title | test("^chore\\(release\\): v")))] | length' <<< "$pulls")
               hand=$(jq --arg since "$since" '[.[] | select(.state == "CLOSED" and .mergedAt == null and .closedAt > $since and (.title | test("^chore\\(release\\): v")) and ((.comments | map(.body) | join("")) | contains("release-train:auto-closed") | not))] | length' <<< "$pulls")
               pr_open=false; [ "$open" -gt 0 ] && pr_open=true
@@ -165,7 +167,12 @@ jobs:
               stale=false
               oid=$(jq -r '[.[] | select(.state == "OPEN" and (.title | test("^chore\\(release\\): v")))][0].headRefOid // empty' <<< "$pulls")
               if [ -n "$oid" ] && [ "$(git rev-parse -q --verify "$oid^" 2>/dev/null || echo none)" != "$(git rev-parse "origin/$branch")" ]; then stale=true; fi
-              action=$(go run ./ci/changelog reconcile --branch "$branch" --now "$now" --pr-open "$pr_open" --pr-closed-by-hand "$closed_by_hand" --pr-stale "$stale")
+              # Overtaken: another release was tagged after the open PR was made, so the PR may list
+              # fragments that are released by now; it is closed and opens again without them.
+              overtaken=false
+              made=$(jq -r '[.[] | select(.state == "OPEN" and (.title | test("^chore\\(release\\): v")))][0].createdAt // empty' <<< "$pulls")
+              if [ -n "$made" ] && [ "$last_release" -gt "$(date -u -d "$made" +%s)" ]; then overtaken=true; fi
+              action=$(go run ./ci/changelog reconcile --branch "$branch" --now "$now" --pr-open "$pr_open" --pr-closed-by-hand "$closed_by_hand" --pr-stale "$stale" --pr-overtaken "$overtaken")
               echo "plan: $branch -> $action"
               case "$action" in
                 tag-rc)
@@ -259,7 +266,7 @@ jobs:
           case "$ACTION" in
             close-release-pr)
               for n in $(gh pr list --repo "$REPO" --base "$BRANCH" --state open --json number,title --jq '.[] | select(.title | test("^chore\\(release\\): v")) | .number'); do
-                gh pr close "$n" --repo "$REPO" --comment "<!-- release-train:auto-closed --> Deze release-PR is gesloten: er is een nieuwe commit op $BRANCH gekomen, of een nieuwere week is al uitgebracht; zo nodig opent er een nieuwe (bij een rc na de wachttijd van de nieuwe rc, bij een patch meteen). Een oudere branch waarvan een nieuwere week al is uitgebracht krijgt geen nieuwe."
+                gh pr close "$n" --repo "$REPO" --comment "<!-- release-train:auto-closed --> Deze release-PR is gesloten: er is een nieuwe commit op $BRANCH gekomen, of een nieuwere release is al uit; zo nodig opent er een nieuwe (bij een rc na de wachttijd van de nieuwe rc, bij een patch meteen). Een oudere branch waarna al een nieuwere release uit is, krijgt geen nieuwe."
               done
               exit 0
               ;;
