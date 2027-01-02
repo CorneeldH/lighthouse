@@ -95,7 +95,8 @@ main ──merge──merge──merge──(first run of the UTC day)──merg
    soak, so the branch of a new day runs next to the ones still in their soak. When its newest rc is seven
    days old and no release PR is open, it opens one on `release/vX.Y`: `chore(release): vX.Y.0`,
    with the new `CHANGELOG.md` section and the removal of the released fragments. A new rc closes
-   an open release PR. If you close it yourself without merging, no new one opens until there is a
+   an open release PR. So does another release that is tagged after the PR was made: the next run opens the
+   PR again without the fragments that release shipped, and the soak does not restart. If you close it yourself without merging, no new one opens until there is a
    new rc. A fragment that an earlier release shipped is not taken again: `ci/changelog` reads
    which fragments the `chore(release): vX.Y.Z` commits behind the `vX.Y.Z` tags removed, from git.
 5. **Release.** Merge the release PR. The next run of the train sees a tip that is a
@@ -118,16 +119,18 @@ workflows on a release branch is never used.
 
 A fix that cannot wait for the next daily release ships alone:
 
-1. The fix lands on `main` by a PR with a `fixed` fragment, so the next daily release does not
-   lose it.
+1. The fix lands on `main` by a PR with a `fixed` fragment, so every branch
+   cut after that merge holds it. The branches already in their soak do not.
 2. A cherry-pick PR takes the commit, fragment included, to the release branch of the last release
    (`release/v0.JJMMDD`).
 3. After that merge the train opens a patch release PR at once, `chore(release): vX.Y.Z+1` (`v0.JJMMDD.1`, then `.2`, …), with no
    seven days of waiting. Merge it, and the release follows as in step 5.
 4. The sync then removes the fragment on `main` and puts the patch section into `CHANGELOG.md`, so
    the next daily release does not name the fix again.
-5. If another rc is in its soak for the next line, the fix goes there by the same road: a
-   cherry-pick PR to that branch.
+5. Up to seven other branches are in their soak, all cut before the fix. **Never merge the release PR
+   of a branch that lacks the fix**: its version is higher, so it would bring the bug back. No check
+   stops you. Either let those branches lapse (the first release cut after the fix supersedes them), or
+   bring the fix to a branch by a cherry-pick PR, which restarts the seven days of that branch.
 
 ## A security fix
 
@@ -164,7 +167,8 @@ follows with #1307; until then the fragment is `fixed`. Only the latest release 
    type that no release shipped yet.
 7. **Urgent: release.** Merge the patch release PR `chore(release): v0.JJMMDD.PATCH` on
    `release/v0.JJMMDD`. The train then tags and builds on its next run; to start it at once, dispatch
-   `gh workflow run release-train.yml -f action=release -f branch=release/v0.JJMMDD`.
+   `gh workflow run release-train.yml -f action=release -f branch=release/v0.JJMMDD`. The branches still
+   in their soak lack the fix: [A critical fix](#a-critical-fix), step 5, says what to do with them.
 8. **Publish the advisory.** After the release, use the button *Publish advisory*, or
    `gh api -X PATCH repos/{owner}/{repo}/security-advisories/<GHSA-id> -f state=published`. Name
    the patched version.
