@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -565,7 +566,7 @@ func TestNewCarrierOtelAbsent(t *testing.T) {
 			t.Errorf("args hold --settings without a SettingsFile: %q", c.Args)
 		}
 	}
-	if _, ok := c.Env["TRACEPARENT"]; ok {
+	if _, ok := c.Env[traceparentKey]; ok {
 		t.Errorf("env holds TRACEPARENT without a Traceparent: %v", c.Env)
 	}
 }
@@ -577,23 +578,16 @@ func TestNewCarrierOtelSettingsAndTraceparent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	settings, instr := -1, -1
-	for i, a := range c.Args {
-		switch a {
-		case "--settings":
-			settings = i
-		case "--append-system-prompt-file":
-			instr = i
-		}
-	}
-	if settings < 0 || settings+1 >= len(c.Args) || c.Args[settings+1] != testSettings {
+	settings := slices.Index(c.Args, "--settings")
+	instr := slices.Index(c.Args, "--append-system-prompt-file")
+	if settings < 0 || c.Args[settings+1] != testSettings {
 		t.Fatalf("args lack --settings %s: %q", testSettings, c.Args)
 	}
-	if instr < 0 || settings > instr {
+	if settings > instr {
 		t.Errorf("--settings (%d) must come before --append-system-prompt-file (%d)", settings, instr)
 	}
-	if c.Env["TRACEPARENT"] != testTraceparent {
-		t.Errorf("env TRACEPARENT = %q, want %q", c.Env["TRACEPARENT"], testTraceparent)
+	if c.Env[traceparentKey] != testTraceparent {
+		t.Errorf("env TRACEPARENT = %q, want %q", c.Env[traceparentKey], testTraceparent)
 	}
 	if c.Version != CarrierVersion {
 		t.Errorf("version = %d, want %d", c.Version, CarrierVersion)
