@@ -121,9 +121,7 @@ reliable by proof, a canary per rule, never by loosening its configuration until
   `-IncludeRule`, so a user settings file cannot switch one off.
 - **Complexity limit.** `internal/complexity` measures every function: Go with gocyclo and
   gocognit as libraries, Node with an embedded pinned eslint per Node root, independent of the
-  repo's own linter (Expo counts as Node). The measure set (`internal/complexity/eslint/measure/`)
-  shares its pins with `web/package.json`; `TestMeasureSetPinsMatchWeb` is red when they differ.
-  A function above the hard limit is red, and the counters (cyclomatic, cognitive, `repeated_strings`) may not
+  repo's own linter (Expo counts as Node). A function above the hard limit is red, and the counters (cyclomatic, cognitive, `repeated_strings`) may not
   rise against `complexity-baseline.toml`. `check --require-tight` also makes a drop red; CI
   runs it on pull requests, the Stop hooks `go-complexity-gate` and `node-complexity-gate` (which
   call `lighthouse complexity check`) do not. Adopters get `lighthouse-go-complexity.yml` or
