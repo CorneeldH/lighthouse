@@ -1,12 +1,22 @@
+import { QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { Block, Group, Measure } from '@/api/lighthouse'
+import type { AgentsviewSession, Block, CoverageReport, Group, Measure } from '@/api/lighthouse'
 import { roleClass } from '@/components/role'
+import { newQueryClient } from '@/lib/queries'
+import { AgentsviewSignalsView } from './AgentsviewSignalsView'
+import { CoverageView } from './CoverageView'
 import { ComparisonBlock } from './ComparisonBlock'
 import { FilterBar } from './FilterBar'
 import { MeasureCell } from './MeasureCell'
 
-afterEach(cleanup)
+const clients: ReturnType<typeof newQueryClient>[] = []
+
+afterEach(() => {
+  cleanup()
+  clients.splice(0).forEach((c) => c.clear())
+  vi.unstubAllGlobals()
+})
 
 const m = (value: number | null, n: number, reason?: string): Measure => ({ value, n, reason })
 
@@ -221,5 +231,66 @@ describe('MeasureCell boundaries', () => {
     render(<MeasureCell measure={m(7, 4)} />)
     expect(screen.getByText('too few trajectories')).toBeTruthy()
     expect(screen.getByText('7').className).toContain('text-muted-foreground')
+  })
+})
+
+function renderCoverage(body: CoverageReport, beside?: React.ReactElement) {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })),
+  )
+  const client = newQueryClient()
+  clients.push(client)
+  return render(
+    <QueryClientProvider client={client}>
+      {beside}
+      <AgentsviewSignalsView filter={{}} />
+    </QueryClientProvider>,
+  )
+}
+
+// Synthetic session: every count distinct, so each column is checked.
+const signalSession: AgentsviewSession = {
+  repo: 'example/repo',
+  session: 'sess-a1',
+  harness: 'codex',
+  grade: 'D',
+  origin: 'agentsview',
+  friction: [
+    { kind: 'tool_failure', n: 11 },
+    { kind: 'tool_retry', n: 12 },
+    { kind: 'edit_churn', n: 13 },
+    { kind: 'compaction', n: 14 },
+    { kind: 'mid_task_compaction', n: 15 },
+    { kind: 'failure_streak', n: 16 },
+  ],
+}
+
+describe('AgentsviewSignalsView', () => {
+  it('shows the grade, the six counts and the origin of a session', async () => {
+    renderCoverage({ lines: [], machines: [], not_migrated: false, agentsview_sessions: [signalSession] })
+    const el = await screen.findByRole('region', { name: 'Sessions with agentsview signals' })
+    const row = within(el).getByRole('row', { name: /sess-a1/ })
+    expect(within(row).getByText('D')).toBeTruthy()
+    expect(within(row).getByText('codex')).toBeTruthy()
+    for (const n of ['11', '12', '13', '14', '15', '16']) expect(within(row).getByText(n)).toBeTruthy()
+    expect(within(row).getByText('agentsview, heuristiek')).toBeTruthy()
+    const heads = within(el).getAllByRole('columnheader').map((h) => h.textContent)
+    expect(heads).toEqual(['Repo', 'Session', 'Harness', 'Grade', 'Tool failures', 'Tool retries', 'Edit churn', 'Compactions', 'Mid-task compactions', 'Failure streak', 'Origin'])
+  })
+
+  it('shows not measured for a kind without a count, never 0', async () => {
+    renderCoverage({ lines: [], machines: [], not_migrated: false, agentsview_sessions: [{ ...signalSession, friction: signalSession.friction?.slice(1) ?? [] }] })
+    const row = await screen.findByRole('row', { name: /sess-a1/ })
+    expect(within(row).getByText('not measured')).toBeTruthy()
+    expect(within(row).queryByText('0')).toBeNull()
+  })
+
+  it('renders nothing without signals', async () => {
+    // CoverageView reads the same query, so its line shows once the data is there.
+    renderCoverage({ lines: [{ key: 'k', reason: 'Runs seen', count: 1, note: '' }], machines: [], not_migrated: false }, <CoverageView filter={{}} />)
+    expect(await screen.findByText('Runs seen')).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'Sessions with agentsview signals' })).toBeNull()
+    expect(screen.queryByText('agentsview, heuristiek')).toBeNull()
   })
 })

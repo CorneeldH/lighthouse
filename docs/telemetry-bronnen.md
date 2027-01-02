@@ -25,6 +25,17 @@ De coverage-regels van Codex en OpenCode (`internal/telemetry/report/coverage_so
 daaruit afgeleid: een aantal bij `ok`, anders de redentekst van de toestand. Het rapport opent geen
 verbinding. Elke agentsview-fout is een statusregel, nooit een mislukt Claude-transcript.
 
+Naast het gebruik leest dezelfde pas per gesloten sessie de signaalvelden van `DbSession`
+(gezondheidscijfer, friction-tellingen) uit `GET /api/v1/sessions` en schrijft ze als score-records
+`agentsview.health_grade` en `agentsview.friction` (`internal/cli/telemetry_collect_agentsview_scores.go`;
+namen, `source_id` en grenzen in [scores](scores.md#de-scores-agentsview-832)). `api_version` 57 is
+gepind. Het zijn heuristieken van agentsview, geen grondwaarheid. Alleen sessies met een
+`sessions`-rij in de repo krijgen ze, ook als OTel hun gebruik beheert. Een sessie waarvan de signalen pas ruim een uur na haar laatste activiteit
+klaar zijn, kan bij `--since-last` ongescoord blijven. De fixture is schema-conform en synthetisch; een
+echte instantie is niet getoetst. Levert de API de velden niet meer, dan is `get_quality_signals`
+(MCP, 1a) de terugval, nooit het uitlezen van de SQLite van agentsview. De transcriptparser blijft
+bevroren.
+
 ## Stap 2: vergelijking (#1086)
 
 Na de agentsview-pas leest `collect` elke Claude Code-sessie van de repo een tweede keer via

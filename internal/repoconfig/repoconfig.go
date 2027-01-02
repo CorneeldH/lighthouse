@@ -70,6 +70,8 @@ type Repo struct {
 // document, the areas directory, the strategy document and the glossary, all relative to the repo.
 type Paths struct {
 	Labels, Tenets, Areas, Strategy, Glossary string
+	// TasteStrategy and ContextStrategy are the extra strategy documents, "" when not set.
+	TasteStrategy, ContextStrategy string
 }
 
 // Report is [report]: whether lighthouse report runs, where it writes and, for sink "file", the
@@ -288,13 +290,15 @@ type rawFile struct {
 		Controller bool `toml:"controller"`
 	} `toml:"usage_guard"`
 	Paths struct {
-		Labels   string `toml:"labels"`
-		Tenets   string `toml:"tenets"`
-		Areas    string `toml:"areas"`
-		Strategy string `toml:"strategy"`
-		Glossary string `toml:"glossary"`
-		Specs    string `toml:"specs"`
-		Plans    string `toml:"plans"`
+		Labels          string `toml:"labels"`
+		Tenets          string `toml:"tenets"`
+		Areas           string `toml:"areas"`
+		Strategy        string `toml:"strategy"`
+		TasteStrategy   string `toml:"taste_strategy"`
+		ContextStrategy string `toml:"context_strategy"`
+		Glossary        string `toml:"glossary"`
+		Specs           string `toml:"specs"`
+		Plans           string `toml:"plans"`
 	} `toml:"paths"`
 	Merge struct {
 		OrderedPaths []string `toml:"ordered_paths"`
@@ -407,7 +411,7 @@ func LoadFile(path string) (Repo, error) {
 		Board:                raw.Forge.Board,
 		StatusMode:           cmp.Or(raw.Forge.Status, defaultString("forge.status")),
 		UsageGuardController: raw.UsageGuard.Controller,
-		Paths:                Paths{Labels: raw.Paths.Labels, Tenets: raw.Paths.Tenets, Areas: raw.Paths.Areas, Strategy: raw.Paths.Strategy, Glossary: raw.Paths.Glossary},
+		Paths:                Paths{Labels: raw.Paths.Labels, Tenets: raw.Paths.Tenets, Areas: raw.Paths.Areas, Strategy: raw.Paths.Strategy, TasteStrategy: raw.Paths.TasteStrategy, ContextStrategy: raw.Paths.ContextStrategy, Glossary: raw.Paths.Glossary},
 		SpecsDir:             cmp.Or(raw.Paths.Specs, defaultString("paths.specs")),
 		PlansDir:             cmp.Or(raw.Paths.Plans, defaultString("paths.plans")),
 		Labels: Labels{

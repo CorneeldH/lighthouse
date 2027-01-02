@@ -57,5 +57,13 @@ A change is `config set` or `POST /api/settings`: validate, take the lock, catch
 
 ## Known pitfalls
 
+- The round writes outside the state directory: the `.git` of the main checkout (`git fetch`,
+  `git worktree add`), `worktree.root` (lock and worktree) and `host.toml`. The shipped unit
+  (`ProtectHome=read-only`) opens only `~/.config/lighthouse`; the checkouts are added by the user
+  in a drop-in (`docs/install.md`, *Let serve write the settings round*). `checkWritable`
+  (`internal/settingspr/writable.go`) probes both directories before every mutation and the refresh
+  and answers 409 with the directory and the fix; the refresher logs a repeated failure once per
+  repo per start. `.git/hooks` of those repositories is writable for `serve` then.
+
 - Tests that run `init` in a fixture must switch off the installed pre-push hook: it needs a
   lighthouse binary on PATH, which CI does not have (`internal/cli/config_settings_test.go`).

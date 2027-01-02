@@ -1,5 +1,7 @@
 # Area: dispatcher
 
+*Kolom: intent*
+
 ## Crux
 
 Onbemand betrouwbaar draaien binnen de rem, zonder dubbele start. De tick start, hervat, merget en

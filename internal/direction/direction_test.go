@@ -48,6 +48,10 @@ x
 - **S1** een
 - **S2** twee
 
+## Bewust open
+
+- **O1** x
+
 ## Roadmap
 
 x
@@ -75,7 +79,7 @@ func fixture(t *testing.T, over map[string]string) string {
 	files := map[string]string{
 		"lighthouse.toml":    validTOML,
 		"docs/labels.md":     validLabels,
-		"docs/strategy.md":   validStrategy,
+		strategyPath:         validStrategy,
 		"docs/tenets.md":     validTenets,
 		"docs/a.md":          "x\n",
 		"docs/areas/core.md": validArea("- **N1** niet dit → init\n- **N2** of dat\n"),
@@ -246,12 +250,46 @@ func TestCheckStrategy(t *testing.T) {
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			errs := Check(fixture(t, map[string]string{"docs/strategy.md": c.doc}))
+			errs := Check(fixture(t, map[string]string{strategyPath: c.doc}))
 			if len(errs) == 0 {
 				t.Fatal("no error")
 			}
 			if !strings.Contains(strings.Join(errs, "\n"), c.want) {
 				t.Errorf("errors %q lack %q", errs, c.want)
+			}
+		})
+	}
+}
+
+// Classification: unit; guards that a strategy without the deliberately-open section names it and
+// points at the transition doc. A change that reports a plain heading mismatch fails it.
+func TestCheckStrategyWithoutDeliberatelyOpen(t *testing.T) {
+	doc := strings.Replace(validStrategy, "## Bewust open\n\n- **O1** x\n\n", "", 1)
+	for name, d := range map[string]string{"roadmap present": doc, "headings run out": strings.Replace(doc, "\n## Roadmap\n\nx\n", "", 1)} {
+		t.Run(name, func(t *testing.T) {
+			got := strings.Join(Check(fixture(t, map[string]string{strategyPath: d})), "\n")
+			if !strings.Contains(got, "kop ## Bewust open") || !strings.Contains(got, "ontbreekt (nieuw") || !strings.Contains(got, "docs/richting.md") {
+				t.Errorf("errors %q lack the missing-heading finding with hint", got)
+			}
+			if strings.Contains(got, "waar ##") {
+				t.Errorf("errors %q report a mismatch", got)
+			}
+		})
+	}
+}
+
+// Classification: unit; guards the O-IDs of the open section: one unique **O<n>** per bullet.
+// A change that skips the ID check for this section fails it.
+func TestCheckStrategyOpenIDs(t *testing.T) {
+	cases := map[string]struct{ doc, want string }{
+		"open without id":   {strings.Replace(validStrategy, "**O1** x", "x", 1), "**O<n>**"},
+		"open duplicate id": {strings.Replace(validStrategy, "- **O1** x\n", "- **O1** x\n- **O1** y\n", 1), "dubbel ID O1"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			got := strings.Join(Check(fixture(t, map[string]string{strategyPath: c.doc})), "\n")
+			if !strings.Contains(got, c.want) {
+				t.Errorf("errors %q lack %q", got, c.want)
 			}
 		})
 	}
@@ -267,7 +305,7 @@ func TestCheckUnsetOrUnreadable(t *testing.T) {
 		})
 	}
 	t.Run("unreadable strategy", func(t *testing.T) {
-		wantOne(t, Check(fixture(t, map[string]string{"docs/strategy.md": del})), "paths.strategy")
+		wantOne(t, Check(fixture(t, map[string]string{strategyPath: del})), "paths.strategy")
 	})
 }
 
@@ -275,14 +313,14 @@ func TestCheckUnsetOrUnreadable(t *testing.T) {
 // A change that stops resolving links fails it.
 func TestCheckLinksResolve(t *testing.T) {
 	doc := strings.Replace(validStrategy, "- x\n", "- [weg](planning/weg.md)\n", 1)
-	wantOne(t, Check(fixture(t, map[string]string{"docs/strategy.md": doc})), "docs/strategy.md:13", "planning/weg.md")
+	wantOne(t, Check(fixture(t, map[string]string{strategyPath: doc})), "docs/strategy.md:13", "planning/weg.md")
 }
 
 // Classification: unit; guards that all errors come back at once, in order of path and line.
 // A change that stops at the first error fails it.
 func TestCheckReportsAllErrorsAtOnce(t *testing.T) {
 	errs := Check(fixture(t, map[string]string{
-		"docs/strategy.md":   strings.Replace(validStrategy, "**S2**", "**S1**", 1),
+		strategyPath:         strings.Replace(validStrategy, "**S2**", "**S1**", 1),
 		"docs/areas/init.md": validArea("- geen id\n"),
 	}))
 	if len(errs) != 2 {
@@ -318,7 +356,7 @@ areas = "docs/areas"
 strategy = "docs/strategy.md"
 `
 
-const englishStrategy = "# Strategy\n\n## Diagnosis\n\nx\n\n## For whom\n\nx\n\n## Guiding policy\n\n- x\n\n## Deliberately not\n\n- **S1** one\n\n## Roadmap\n\nx\n"
+const englishStrategy = "# Strategy\n\n## Diagnosis\n\nx\n\n## For whom\n\nx\n\n## Guiding policy\n\n- x\n\n## Deliberately not\n\n- **S1** one\n\n## Deliberately open\n\n- **O1** one\n\n## Roadmap\n\nx\n"
 
 func englishArea(extra string) string {
 	return "# Area\n\n## Crux\n\nx\n\n## Guiding policy\n\n- x\n\n## Deliberately not\n\n" + extra
@@ -329,7 +367,7 @@ func englishArea(extra string) string {
 func TestCheckAcceptsEnglishHeadings(t *testing.T) {
 	root := fixture(t, map[string]string{
 		"lighthouse.toml":    englishTOML,
-		"docs/strategy.md":   englishStrategy,
+		strategyPath:         englishStrategy,
 		"docs/tenets.md":     "# Tenets\n\n## A. X over Y\n\n*Evidence*: [a](a.md), [b](a.md)\n",
 		"docs/areas/core.md": englishArea("- **N1** not this -> init\n"),
 		"docs/areas/init.md": englishArea("- **N1** nothing\n"),
@@ -344,7 +382,7 @@ func TestCheckAcceptsEnglishHeadings(t *testing.T) {
 // A change that insists on one language per repo, or counts every variant, fails it.
 func TestCheckAcceptsEveryVariantInOneRepo(t *testing.T) {
 	root := fixture(t, map[string]string{
-		"docs/strategy.md":   englishStrategy,
+		strategyPath:         englishStrategy,
 		"docs/areas/init.md": englishArea("- **N1** nothing\n"),
 		"docs/tenets.md": "# Uitgangspunten\n\n## A. Praten over de klant boven aannames\n\n*Bewijs*: [a](a.md), [b](a.md)\n\n" +
 			"## B. X over Y\n\n*Evidence*: [a](a.md), [b](a.md)\n",
@@ -451,5 +489,54 @@ func TestCheckKeepsOrderOfFindingsOnOneLine(t *testing.T) {
 				t.Fatalf("got %q, want %q", got, c.want)
 			}
 		})
+	}
+}
+
+const (
+	extraPath    = "docs/extra.md"
+	tomlPath     = "lighthouse.toml"
+	strategyPath = "docs/strategy.md"
+)
+
+// Classification: unit; guards the two extra strategy keys: a set key is read and checked like
+// the strategy (missing file, missing heading), an unset key reads nothing, and a valid one is clean.
+// A change that ignores the keys, or checks them for the wrong headings, fails it.
+func TestCheckExtraStrategies(t *testing.T) {
+	for _, key := range []string{"taste_strategy", "context_strategy"} {
+		toml := validTOML + key + " = \"docs/extra.md\"\n"
+		t.Run(key+" valid", func(t *testing.T) {
+			if errs := Check(fixture(t, map[string]string{tomlPath: toml, extraPath: validStrategy})); len(errs) != 0 {
+				t.Fatalf("got %q", errs)
+			}
+		})
+		t.Run(key+" missing file", func(t *testing.T) {
+			wantOne(t, Check(fixture(t, map[string]string{tomlPath: toml})), "paths."+key+": kan niet lezen")
+		})
+		t.Run(key+" missing heading", func(t *testing.T) {
+			bad := strings.Replace(validStrategy, "## Roadmap\n\nx\n", "", 1)
+			wantOne(t, Check(fixture(t, map[string]string{tomlPath: toml, extraPath: bad})), extraPath)
+		})
+		t.Run(key+" bad S id", func(t *testing.T) {
+			bad := strings.Replace(validStrategy, "- **S2** twee", "- zonder id", 1)
+			wantOne(t, Check(fixture(t, map[string]string{tomlPath: toml, extraPath: bad})), extraPath, "ID")
+		})
+	}
+	t.Run("unset reads nothing", func(t *testing.T) {
+		if errs := Check(fixture(t, map[string]string{extraPath: "garbage\n"})); len(errs) != 0 {
+			t.Fatalf("got %q", errs)
+		}
+	})
+}
+
+// Classification: unit; guards that the extra strategies stay out of the column check: once one
+// document carries a field, the column-less bullets of a taste_strategy are not points.
+// A change that classifies the documents by shape instead of by path fails it.
+func TestCheckExtraStrategiesSkipColumns(t *testing.T) {
+	toml := validTOML + "taste_strategy = \"" + extraPath + "\"\n"
+	withField := strings.Replace(validStrategy, "- **S1** een", "- **S1** *Kolom: intent* een", 1)
+	over := map[string]string{tomlPath: toml, extraPath: validStrategy, strategyPath: withField}
+	got := strings.Join(Check(fixture(t, over)), "\n")
+	if strings.Contains(got, extraPath) {
+		t.Errorf("extra strategy is in the column check: %q", got)
 	}
 }

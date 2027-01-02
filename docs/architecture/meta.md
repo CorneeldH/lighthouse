@@ -102,7 +102,7 @@ SHA. A manual merge by a person bypasses it.
 ## Main flows
 
 - **CI per domain.** `ci/domains` sorts the changed paths of a PR into the domains web,
-  pack-python and go; `.github/workflows/ci.yml` starts only the jobs of the touched domains.
+  pack-python and go; `.github/workflows/ci.yml` starts only the jobs of the touched domains. `web/package.json` also starts go, so a bump of a pin shared with the ESLint measurement set is red until `internal/complexity/eslint/measure/` follows (`internal/complexity/nodeinstall_test.go:TestMeasureSetPinsMatchWeb`).
 - **Changelog and release notes.** Every PR adds a fragment to `changelog.d/`; `ci/changelog`
   checks that, assembles the notes and drives the release train.
 - **Literal lists.** `ci/literal-grep.sh` refuses a literal from `ci/literal-denylist.txt`
@@ -112,7 +112,7 @@ SHA. A manual merge by a person bypasses it.
 - **Next paragraph.** Every blocking `hook.Block` message ends in a `Next:` paragraph, kept by two tests: `internal/hook/nextparagraph_test.go:TestBlockMessagesEndInNext` reads the source
   statically, and `internal/canary/next_test.go:TestEveryBlockingCanaryEndsInNext` (build tag
   `canary`) checks the real message of each blocking canary case.
-- **Loop map.** `ci/loop_roadmap` checks that the roadmap layer of the loop map (`docs/site/data/loop.json`) matches the issues labelled `loop`.
+- **Loop map.** `ci/loop_roadmap` checks that the roadmap layer of the loop map (`docs/site/data/loop.json`) matches the issues labelled `loop`. In PR mode a PR delivers an issue when it closes it with `Closes`, or when it writes `Refs #n` with an `### Evidence #n` table that covers every acceptance criterion of the open issue; a table that covers fewer criteria (or a criterion count that cannot be read: then it counts as delivering) leaves the planned item alone, see `docs/developer/labels.md`.
 - **Pins.** `internal/pins` measures each `[pins.*]` upstream and locally; `internal/pins/lane` writes what the weekly lane asks for: a draft PR for a behind skill, file, plugin or tool; an issue
   for a conflict or an error; a third track: one check issue per PR of an `integration_check` pin.
 - **Pinned files.** `internal/repopins` is a test-only package that pins workflows, instruction files, pack sources and docs of this repo against each other. `ci/guide-init.sh`, run by `guide-init.yml` (listed in [product](product.md)), walks the init steps of the agent install guide in a repo that ignores `.claude/` and requires `git check-ignore` to stay silent after the advice.
