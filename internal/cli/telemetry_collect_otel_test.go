@@ -375,7 +375,7 @@ func TestCollectOtelCodexReviewSessionWithoutRepoIsSkipped(t *testing.T) {
 	r := newOtelRig(t)
 	r.write(filepath.Join(r.dir, otelCodexFile), codexReviewLine(""))
 	r.collect()
-	if got := r.count("usage"); got != "0" {
-		t.Errorf("usage rows = %s, want 0", got)
+	if rows := r.query("SELECT 1 FROM usage"); len(rows) != 0 {
+		t.Errorf("usage rows = %d, want none", len(rows))
 	}
 }
