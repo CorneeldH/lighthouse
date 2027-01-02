@@ -256,7 +256,7 @@ func realFactory(t *testing.T) (Config, *Repo, []*Doc, *Doc) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, areas, err := ReadDocs(realRoot, cfg)
+	_, areas, _, err := ReadDocs(realRoot, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -303,18 +303,23 @@ func ReadFactory(root string, cfg Config) (*Doc, error) {
 	return ParseDoc(path.Join(cfg.Dir, factoryFile), b)
 }
 
-// ReadDocs reads <Dir>/README.md (nil when absent) and every other <Dir>/*.md except factory.md, sorted by Path.
-func ReadDocs(root string, cfg Config) (system *Doc, areas []*Doc, err error) {
+// IsPart is whether d is a part doc: a doc of an area that sits next to its main doc, named
+// <area>-<topic>.md, with front matter area set to the area it belongs to.
+func (d *Doc) IsPart() bool { return d.Front.Area != "" && d.Front.Area != areaName(d) }
+
+// ReadDocs reads <Dir>/README.md (nil when absent) and every other <Dir>/*.md except factory.md,
+// sorted by Path. Part docs (see IsPart) are returned in parts, not in areas.
+func ReadDocs(root string, cfg Config) (system *Doc, areas []*Doc, parts []*Doc, err error) {
 	if cfg.Dir == "" {
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
 	dir := filepath.Join(root, filepath.FromSlash(cfg.Dir))
 	ents, err := os.ReadDir(dir)
 	if os.IsNotExist(err) {
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	for _, e := range ents {
 		if !isDocFile(e) {
@@ -322,20 +327,24 @@ func ReadDocs(root string, cfg Config) (system *Doc, areas []*Doc, err error) {
 		}
 		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		d, err := ParseDoc(path.Join(cfg.Dir, e.Name()), b)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
-		if e.Name() == "README.md" {
+		switch {
+		case e.Name() == "README.md":
 			system = d
-		} else {
+		case d.IsPart():
+			parts = append(parts, d)
+		default:
 			areas = append(areas, d)
 		}
 	}
 	sort.Slice(areas, func(i, j int) bool { return areas[i].Path < areas[j].Path })
-	return system, areas, nil
+	sort.Slice(parts, func(i, j int) bool { return parts[i].Path < parts[j].Path })
+	return system, areas, parts, nil
 }
 
 // prose calls fn for each 1-based line outside the front matter, the block and fenced code;

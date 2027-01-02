@@ -14,7 +14,7 @@ import (
 type AreaStatus struct {
 	Area    string
 	DocPath string // the area doc, relative to root, slash-separated
-	Touched bool   // the area doc is among the changed files
+	Touched bool   // the area doc or one of its part docs is among the changed files
 }
 
 // ErrEmptyDiff is the error of ChangedFiles when there is nothing to compare.
@@ -28,7 +28,7 @@ func Affected(root string, cfg Config, changed []string, except []string) ([]Are
 	if err != nil {
 		return nil, err
 	}
-	_, areas, err := ReadDocs(root, cfg)
+	_, areas, parts, err := ReadDocs(root, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -40,11 +40,17 @@ func Affected(root string, cfg Config, changed []string, except []string) ([]Are
 	for _, f := range changed {
 		set[f] = true
 	}
+	partTouched := map[string]bool{}
+	for _, p := range parts {
+		if set[p.Path] {
+			partTouched[p.Front.Area] = true
+		}
+	}
 	hit := hitAreas(r, areas, changed)
 	var out []AreaStatus
 	for _, d := range areas {
 		if name := areaName(d); hit[name] && !skip[name] {
-			out = append(out, AreaStatus{Area: name, DocPath: d.Path, Touched: set[d.Path]})
+			out = append(out, AreaStatus{Area: name, DocPath: d.Path, Touched: set[d.Path] || partTouched[name]})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Area < out[j].Area })

@@ -306,3 +306,19 @@ func TestRetiredRejectsAbsoluteAndEscapingPaths(t *testing.T) {
 		}
 	}
 }
+
+func TestReadAreasSkipsParts(t *testing.T) {
+	root := fixtureRepo(t, map[string]string{
+		"go.mod":                       fixtureGoMod,
+		"docs/architecture/README.md":  "# System\n",
+		"docs/architecture/x.md":       "---\narea: x\n---\n# X\n",
+		"docs/architecture/x-extra.md": "---\narea: x\n---\n# Extra\n",
+	})
+	r, err := Load(root, Config{Dir: fxArchDir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(r.Areas, []string{"x"}) {
+		t.Errorf("Areas = %v", r.Areas)
+	}
+}

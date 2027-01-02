@@ -233,11 +233,15 @@ func TestCheckAreaWithoutDirectionDoc(t *testing.T) {
 	wantFindings(t, checkFindings(t, root), [2]string{"docs/architecture/w.md:1", "direction doc"})
 }
 
-func TestCheckAreaMismatch(t *testing.T) {
+// A doc whose front matter area differs from its file name is a part doc of that other area.
+func TestCheckAreaMismatchIsPart(t *testing.T) {
 	files := checkFiles()
 	files["docs/architecture/x.md"] = strings.Replace(files["docs/architecture/x.md"], "area: x", "area: y", 1)
 	root := cleanRoot(t, files)
-	wantFindings(t, checkFindings(t, root), [2]string{"docs/architecture/x.md:1", "area"})
+	wantFindings(t, checkFindings(t, root),
+		[2]string{"docs/architecture/README.md:1", "package a has no area"},
+		[2]string{"docs/architecture/README.md:1", "skill pack/core/skills/s has no area"},
+		[2]string{"docs/architecture/x.md:1", "part doc names area y, which has no doc"})
 }
 
 func TestCheckNoUnits(t *testing.T) {
@@ -691,4 +695,62 @@ func wantLimitAdvice(t *testing.T, finding, limit string) {
 	if !strings.Contains(finding, want) {
 		t.Errorf("advice missing: %q", finding)
 	}
+}
+
+const partPath = "docs/architecture/x-extra.md"
+
+// partRoot is a clean checkFiles repo in which x.md links to the part doc x-extra.md.
+func partRoot(t *testing.T, part string, link bool) string {
+	t.Helper()
+	files := checkFiles()
+	files[partPath] = part
+	if link {
+		files["docs/architecture/x.md"] = strings.Replace(files["docs/architecture/x.md"], "# X\n", "# X\n\nMore in [extra](x-extra.md).\n", 1)
+	}
+	return cleanRoot(t, files)
+}
+
+func wantFinding(t *testing.T, got []string, sub string) {
+	t.Helper()
+	for _, f := range got {
+		if strings.Contains(f, sub) {
+			return
+		}
+	}
+	t.Errorf("no finding with %q in %q", sub, got)
+}
+
+func TestCheckPartOK(t *testing.T) {
+	root := partRoot(t, "---\narea: x\n---\n# Extra\n\nText.\n", true)
+	if got := checkFindings(t, root); len(got) != 0 {
+		t.Errorf("findings = %q", got)
+	}
+}
+
+func TestCheckPartNotLinked(t *testing.T) {
+	root := partRoot(t, "---\narea: x\n---\n# Extra\n", false)
+	got := checkFindings(t, root)
+	wantFinding(t, got, partPath+":1: ")
+	wantFinding(t, got, "not linked from x.md")
+}
+
+func TestCheckPartUnknownArea(t *testing.T) {
+	root := partRoot(t, "---\narea: nope\n---\n# Extra\n", true)
+	wantFinding(t, checkFindings(t, root), "names area nope, which has no doc")
+}
+
+func TestCheckPartHasUnits(t *testing.T) {
+	root := partRoot(t, "---\narea: x\npackages:\n  - a\n---\n# Extra\n", true)
+	wantFinding(t, checkFindings(t, root), "a part doc carries no units")
+}
+
+func TestCheckPartInvariantMissingTest(t *testing.T) {
+	inv := "\n## Invariants\n\n- It holds. `a/a_test.go:TestNope`\n- Unproven. (no test yet)\n"
+	root := partRoot(t, "---\narea: x\n---\n# Extra\n"+inv, true)
+	wantFinding(t, checkFindings(t, root), "test file a/a_test.go is not tracked")
+	res, err := Check(root, genCfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantFinding(t, res.Notes, "x-extra.md: 1 invariant(s) marked (no test yet)")
 }

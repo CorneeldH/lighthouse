@@ -28,8 +28,8 @@ var (
 )
 
 // checkProse reports the findings about the prose of the docs: headings, invariants, repo paths
-// and links. The error is a headings.toml that does not load or lacks a key.
-func checkProse(r *Repo, system *Doc, areas []*Doc, add func(path string, line int, msg string)) (notes []string, err error) {
+// and links. A part doc gets no heading check, but its invariants, paths and links are checked. The error is a headings.toml that does not load or lacks a key.
+func checkProse(r *Repo, system *Doc, areas, parts []*Doc, add func(path string, line int, msg string)) (notes []string, err error) {
 	table, err := config.LoadHeadingsFile(filepath.Join(r.Root, ".lighthouse", "headings.toml"))
 	if err != nil {
 		return nil, err
@@ -44,12 +44,17 @@ func checkProse(r *Repo, system *Doc, areas []*Doc, add func(path string, line i
 	for _, t := range r.Tracked {
 		segs[strings.SplitN(t, "/", 2)[0]] = true
 	}
-	docs := append([]*Doc(nil), areas...)
+	docs := append(append([]*Doc(nil), areas...), parts...)
 	if system != nil {
 		docs = append([]*Doc{system}, docs...)
 	}
 	for _, d := range areas {
 		checkHeadingOrder(d, variants, add)
+	}
+	for _, d := range docs {
+		if d == system {
+			continue
+		}
 		if n := checkInvariants(r, d, variants[2], add); n > 0 {
 			notes = append(notes, fmt.Sprintf("%s: %d invariant(s) marked %s", d.Path, n, noTestYet))
 		}
