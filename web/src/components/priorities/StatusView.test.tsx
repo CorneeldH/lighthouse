@@ -18,6 +18,7 @@ const iss = (number: number, over: Partial<Issue> = {}): Issue => ({
   title: `title-${number}`,
   url: `https://forge/${number}`,
   status: 'To do',
+  label_names: [],
   labels: [],
   open_question: false,
   open_pr: false,
@@ -30,6 +31,7 @@ const iss = (number: number, over: Partial<Issue> = {}): Issue => ({
 const closed = (nrs: number[]) =>
   nrs.map((n) => ({ number: n, title: `done-${n}`, url: `https://forge/${n}` }))
 const repo = (slug: string, issues: Issue[], doneNrs: number[] = [], msNr = 1): Repo => ({
+  search_url: '',
   slug,
   issues,
   milestones: doneNrs.length

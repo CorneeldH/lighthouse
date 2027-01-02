@@ -13,6 +13,7 @@ const iss = (number: number, by: Array<[string, number]> = [], extra: Partial<Is
   title: `title-${number}`,
   url: `https://forge/${number}`,
   status: 'To do',
+  label_names: [],
   labels: [],
   open_question: false,
   open_pr: false,
@@ -22,7 +23,7 @@ const iss = (number: number, by: Array<[string, number]> = [], extra: Partial<Is
   blocked_by: by.length ? by.map(([repo, issue]) => ({ repo, issue })) : null,
   ...extra,
 })
-const repo = (slug: string, issues: Issue[]): Repo => ({ slug, issues, milestones: [] })
+const repo = (slug: string, issues: Issue[]): Repo => ({ search_url: '', slug, issues, milestones: [] })
 
 function view(
   repos: Repo[],

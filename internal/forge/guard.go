@@ -96,6 +96,14 @@ type guardedLabelEvents struct {
 	LabelEventer
 }
 
+// SearchURL delegates to the inner forge; "" when it is no SearchLinker.
+func (w *guarded) SearchURL() string {
+	if l, ok := w.Forge.(SearchLinker); ok {
+		return l.SearchURL()
+	}
+	return ""
+}
+
 func (w *guarded) check(ctx context.Context, method string, protocol bool, fields ...GuardField) error {
 	exempt, _ := ctx.Value(guardExemptKey{}).([]string)
 	err := w.g.Check(ctx, GuardCtx{Method: method, Protocol: protocol, ExemptValues: exempt}, fields)

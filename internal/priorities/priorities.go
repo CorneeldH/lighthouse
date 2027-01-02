@@ -53,6 +53,8 @@ type Issue struct {
 	BlockedBy []Blocker     `json:"blocked_by"`
 	Status    string        `json:"status"`
 	Labels    []string      `json:"labels"`
+	// LabelNames are the full forge label names of the issue, in forge order; never nil.
+	LabelNames []string `json:"label_names"`
 	// OpenQuestion is true when the overview holds a question for this issue.
 	OpenQuestion bool `json:"open_question"`
 	// QuestionNeed is the kind of that question, "decide" or "do"; "" without a question.
@@ -96,7 +98,9 @@ type Milestone struct {
 
 // Repo is the planning of one repository; neither list is ever nil.
 type Repo struct {
-	Slug       string      `json:"slug"`
+	Slug string `json:"slug"`
+	// SearchURL is the issue search of the forge with a {q} placeholder; "" without a link.
+	SearchURL  string      `json:"search_url"`
 	Issues     []Issue     `json:"issues"`
 	Milestones []Milestone `json:"milestones"`
 }
@@ -156,6 +160,9 @@ func Plan(ctx context.Context, s Source) (Repo, error) {
 	for _, pi := range p.Issues {
 		r.Issues = append(r.Issues, planIssue(pi, s.Labels))
 	}
+	if l, ok := s.Src.(forge.SearchLinker); ok {
+		r.SearchURL = l.SearchURL()
+	}
 	fillWaits(ctx, s, &r)
 	for _, m := range p.Milestones {
 		r.Milestones = append(r.Milestones, planMilestone(m))
@@ -199,7 +206,7 @@ func issueWait(ctx context.Context, f forge.Forge, nr int, trust *waitdate.Trust
 }
 
 func planIssue(pi forge.PlanIssue, l repoconfig.Labels) Issue {
-	i := Issue{Number: pi.Number, Title: pi.Title, URL: pi.URL, BlockedBy: make([]Blocker, 0, len(pi.BlockedBy)), Labels: marks(pi.Labels, l)}
+	i := Issue{Number: pi.Number, Title: pi.Title, URL: pi.URL, BlockedBy: make([]Blocker, 0, len(pi.BlockedBy)), Labels: marks(pi.Labels, l), LabelNames: append([]string{}, pi.Labels...)}
 	if m := pi.Milestone; m != nil {
 		i.Milestone = &MilestoneRef{Number: m.Number, Title: m.Title, State: m.State, URL: m.URL}
 	}

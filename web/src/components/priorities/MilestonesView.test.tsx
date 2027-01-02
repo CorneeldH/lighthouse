@@ -46,6 +46,7 @@ const iss = (
   title: `title-${number}`,
   url: `https://forge/${number}`,
   status: 'To do',
+  label_names: [],
   labels: [],
   open_question: false,
   open_pr: false,
@@ -65,7 +66,7 @@ const ms = (number: number, done: number, open: number, description = ''): Miles
   url: `u-m${number}`,
   closed: [],
 })
-const repo = (slug: string, issues: Issue[], milestones: Milestone[]): Repo => ({ slug, issues, milestones })
+const repo = (slug: string, issues: Issue[], milestones: Milestone[]): Repo => ({ search_url: '', slug, issues, milestones })
 
 function view(repos: Repo[], selected: string[] = [A], runs: Run[] = [], highlight: Highlight | null = null, extra: Partial<ViewProps> = {}) {
   const graph = buildGraph(repos, runs)

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -403,5 +404,42 @@ func TestIssueJSONOmitsWaitWithoutMarker(t *testing.T) {
 	b, _ = json.Marshal(Issue{Wait: &Wait{Form: "until", Date: "2027-01-01"}})
 	if !strings.Contains(string(b), `"wait":{"form":"until","date":"2027-01-01"}`) {
 		t.Errorf("json = %s", b)
+	}
+}
+
+// searchForge is a fakeForge that also links to the issue search of the forge.
+type searchForge struct {
+	*fakeForge
+}
+
+func (searchForge) SearchURL() string { return "https://example.test/o/r/issues?q={q}" }
+
+func TestPlanSetsLabelNamesAndSearchURL(t *testing.T) {
+	f := &fakeForge{t: t, planning: forge.Planning{Issues: []forge.PlanIssue{
+		{Number: 1, Labels: []string{"bug", "2-area:server"}},
+	}}}
+	r, err := Plan(context.Background(), Source{Slug: "o/r", Src: searchForge{f}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := r.Issues[0].LabelNames; !slices.Equal(got, []string{"bug", "2-area:server"}) {
+		t.Errorf("LabelNames = %v", got)
+	}
+	if r.SearchURL != "https://example.test/o/r/issues?q={q}" {
+		t.Errorf("SearchURL = %q", r.SearchURL)
+	}
+}
+
+func TestPlanWithoutSearchLinkerHasEmptySearchURL(t *testing.T) {
+	f := &fakeForge{t: t, planning: forge.Planning{Issues: []forge.PlanIssue{{Number: 1}}}}
+	r, err := Plan(context.Background(), Source{Slug: "o/r", Src: f})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.SearchURL != "" {
+		t.Errorf("SearchURL = %q, want empty", r.SearchURL)
+	}
+	if r.Issues[0].LabelNames == nil {
+		t.Error("LabelNames is nil, want empty slice")
 	}
 }

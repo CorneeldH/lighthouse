@@ -28,6 +28,7 @@ const iss = (
   title: `t${number}`,
   url: `u${number}`,
   status: 'To do',
+  label_names: [],
   labels: [],
   open_question: false,
   open_pr: false,
@@ -38,6 +39,7 @@ const iss = (
   ...extra,
 })
 const repo = (slug: string, issues: Issue[], milestones: Repo['milestones'] = []): Repo => ({
+  search_url: '',
   slug,
   issues,
   milestones,
