@@ -1,0 +1,123 @@
+package workplace
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+func TestMergeResourceAttributes(t *testing.T) {
+	cases := []struct {
+		name string
+		user string
+		ours map[string]string
+		want string
+	}{
+		{"ours win, order kept", "a=1,b=2", map[string]string{"b": "9", "c": "3"}, "a=1,b=9,c=3"},
+		{"empty user", "", map[string]string{"x": "1"}, "x=1"},
+		{"empty entry dropped, bytes kept", "k=v%2Cw,", map[string]string{}, "k=v%2Cw"},
+		{"junk dropped", "junk,a=1", map[string]string{"a": "2"}, "a=2"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := MergeResourceAttributes(c.user, c.ours); got != c.want {
+				t.Fatalf("got %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+func TestNewTraceparentFormat(t *testing.T) {
+	re := regexp.MustCompile(`^00-([0-9a-f]{32})-[0-9a-f]{16}-01$`)
+	raw := bytes.Repeat([]byte{0x01}, 24)
+	id, tp, err := NewTraceparent(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := re.FindStringSubmatch(tp)
+	if m == nil || m[1] != id {
+		t.Fatalf("traceparent %q, id %q", tp, id)
+	}
+	if _, _, err := NewTraceparent(bytes.NewReader(make([]byte, 24))); err == nil {
+		t.Fatal("all-zero ids must fail")
+	}
+	zeroSpan := append(bytes.Repeat([]byte{1}, 16), make([]byte, 8)...)
+	if _, _, err := NewTraceparent(bytes.NewReader(zeroSpan)); err == nil {
+		t.Fatal("zero span id must fail")
+	}
+	if _, _, err := NewTraceparent(bytes.NewReader([]byte{1, 2})); err == nil {
+		t.Fatal("short reader must fail")
+	}
+}
+
+func TestSettingsJSONHasNoSecrets(t *testing.T) {
+	o := OtelSpec{Endpoint: "http://127.0.0.1:4318", Repo: "o/r", Issue: 7, RunID: 42, ChainPart: "plan", Lane: "a", UserResourceAttrs: "team=x"}
+	b, err := o.SettingsJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Env map[string]string `json:"env"`
+	}
+	if err := json.Unmarshal(b, &got); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{
+		"CLAUDE_CODE_ENABLE_TELEMETRY", "OTEL_LOGS_EXPORTER", "OTEL_METRICS_EXPORTER", "OTEL_TRACES_EXPORTER",
+		"OTEL_EXPORTER_OTLP_PROTOCOL", "OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT",
+		"OTEL_EXPORTER_OTLP_METRICS_ENDPOINT", "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "OTEL_LOG_TOOL_DETAILS",
+		"OTEL_RESOURCE_ATTRIBUTES",
+	} {
+		if got.Env[k] == "" {
+			t.Errorf("missing %s", k)
+		}
+	}
+	if got.Env["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"] != o.Endpoint {
+		t.Errorf("traces endpoint %q", got.Env["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"])
+	}
+	want := "team=x,lighthouse.chain_part=plan,lighthouse.issue=7,lighthouse.lane=a,lighthouse.repo=o/r,lighthouse.run_id=42"
+	if got.Env["OTEL_RESOURCE_ATTRIBUTES"] != want {
+		t.Errorf("attrs %q, want %q", got.Env["OTEL_RESOURCE_ATTRIBUTES"], want)
+	}
+	if s := string(b); strings.Contains(s, "HEADERS") || strings.Contains(s, "TOKEN") {
+		t.Errorf("secrets in output: %s", s)
+	}
+	b2, _ := OtelSpec{Endpoint: "e", Repo: "r", RunID: 1, Lane: "l"}.SettingsJSON()
+	if s := string(b2); strings.Contains(s, "chain_part") || strings.Contains(s, "lighthouse.issue") {
+		t.Errorf("empty chain_part/issue must be omitted: %s", s)
+	}
+}
+
+func TestUserResourceAttributesFallbacks(t *testing.T) {
+	dir := t.TempDir()
+	getenv := func(k string) string {
+		if k == "OTEL_RESOURCE_ATTRIBUTES" {
+			return "from=env"
+		}
+		return ""
+	}
+	write := func(name, body string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	cases := []struct{ name, path, want string }{
+		{"settings win", write("a.json", `{"env":{"OTEL_RESOURCE_ATTRIBUTES":"from=settings"}}`), "from=settings"},
+		{"missing file", filepath.Join(dir, "nope.json"), "from=env"},
+		{"broken json", write("b.json", `{`), "from=env"},
+		{"no env", write("c.json", `{"x":1}`), "from=env"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := UserResourceAttributes(c.path, getenv); got != c.want {
+				t.Fatalf("got %q, want %q", got, c.want)
+			}
+		})
+	}
+}
