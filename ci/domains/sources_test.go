@@ -187,6 +187,9 @@ var exemptions = []exemption{
 	// judgment reads the paths of the repo it judges), never this repo's.
 	{prefix: "internal/backlogjudge/", strip: []string{"docs/"}},
 	{exact: []string{"internal/scheduled/backlogsuggest/backlogsuggest_test.go", "internal/cli/serve_backlog_test.go"}, strip: []string{"docs/"}},
+	// changelog.d/ is the fragment prefix the coconut audit matches against the file names of a merged
+	// PR on the forge; it reads no file there.
+	{prefix: "internal/coconut/", strip: []string{"changelog.d"}},
 }
 
 // withoutExemptions blanks the text that a Go file may name although classify keeps the path out

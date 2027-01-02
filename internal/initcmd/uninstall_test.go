@@ -16,6 +16,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
 	"github.com/CorneeldH/lighthouse/internal/manifest"
 	"github.com/CorneeldH/lighthouse/internal/orderedjson"
+	"github.com/CorneeldH/lighthouse/internal/otelenv"
 	"github.com/CorneeldH/lighthouse/internal/settings"
 )
 
@@ -1034,5 +1035,291 @@ func TestUninstallKeepsProjectAutoModeSetup(t *testing.T) {
 	}
 	if got := read(t, root, ".claude/settings.json"); !strings.Contains(got, `"auto-mode-setup": "off"`) {
 		t.Errorf("project value removed:\n%s", got)
+	}
+}
+
+// otelUninstallRepo is a repo after init with the created.toml of an OTel run: settings.json is
+// replaced by body and the OTel records by records; init created settings.json and, when
+// localCreated, settings.local.json too.
+func otelUninstallRepo(t *testing.T, body string, records map[string]string, localCreated bool) string {
+	t.Helper()
+	root := newRepo(t)
+	initYes(t, root)
+	c := readCreated(t, root)
+	c.SettingsKeys = nil
+	c.OtelBlocks = records
+	if localCreated {
+		c.Files = append(c.Files, oeLocal)
+	}
+	write(t, root, created.Path, string(created.Encode(c)))
+	write(t, root, oeShared, body)
+	return root
+}
+
+// Red when uninstall removes the whole env object, or an OTEL_* key init did not write, instead of
+// only the keys created.toml records.
+func TestUninstall_removesOnlyWrittenOtelEnv(t *testing.T) {
+	recs := map[string]string{
+		oeShared + "#CLAUDE_CODE_ENABLE_TELEMETRY": otelenv.Fingerprint("1"),
+		oeShared + "#OTEL_METRICS_EXPORTER":        otelenv.Fingerprint("otlp"),
+	}
+	body := `{"env": {"CLAUDE_CODE_ENABLE_TELEMETRY": "1", "MY_VAR": "mine", "OTEL_METRICS_EXPORTER": "otlp", "OTEL_SERVICE_NAME": "theirs"}}` + "\n"
+	root := otelUninstallRepo(t, body, recs, false)
+	if r := runUninstall(t, root); r.code != 0 {
+		t.Fatalf("uninstall: rc %d\n%s%s", r.code, r.out, r.err)
+	}
+	if got := jsonContent(t, read(t, root, oeShared)); got != `{"env":{"MY_VAR":"mine","OTEL_SERVICE_NAME":"theirs"}}` {
+		t.Errorf("settings.json = %s, want only init's keys gone", got)
+	}
+}
+
+// Red when uninstall removes a recorded key whose value was edited since init, or stays silent.
+func TestUninstall_keepsHandEditedOtelValue(t *testing.T) {
+	recs := map[string]string{
+		oeShared + "#OTEL_LOGS_EXPORTER":    otelenv.Fingerprint("otlp"),
+		oeShared + "#OTEL_METRICS_EXPORTER": otelenv.Fingerprint("otlp"),
+	}
+	body := `{"env": {"OTEL_LOGS_EXPORTER": "console", "OTEL_METRICS_EXPORTER": "otlp"}}` + "\n"
+	root := otelUninstallRepo(t, body, recs, false)
+	r := runUninstall(t, root)
+	if r.code != 0 {
+		t.Fatalf("uninstall: rc %d\n%s%s", r.code, r.out, r.err)
+	}
+	if got := jsonContent(t, read(t, root, oeShared)); got != `{"env":{"OTEL_LOGS_EXPORTER":"console"}}` {
+		t.Errorf("settings.json = %s", got)
+	}
+	if want := "kept: " + oeShared + " OTEL_LOGS_EXPORTER is veranderd; init schreef hem"; !strings.Contains(r.err, want) {
+		t.Errorf("no note %q:\n%s", want, r.err)
+	}
+}
+
+// Red when uninstall leaves a settings.local.json that init created and that holds nothing else, or
+// leaves an emptied env object.
+func TestUninstall_removesSettingsLocalWhenInitCreatedItAndEmpty(t *testing.T) {
+	recs := map[string]string{oeLocal + "#" + oeAttrKey: otelenv.Fingerprint(oeMerged)}
+	root := otelUninstallRepo(t, "{}\n", recs, true)
+	write(t, root, oeLocal, `{"env": {"`+oeAttrKey+`": "`+oeMerged+`"}}`+"\n")
+	if r := runUninstall(t, root); r.code != 0 {
+		t.Fatalf("uninstall: rc %d\n%s%s", r.code, r.out, r.err)
+	}
+	wantNoFile(t, root, oeLocal)
+}
+
+// Red when uninstall deletes a settings.local.json that holds other content, or drops that
+// content, or says nothing.
+func TestUninstall_keepsSettingsLocalWithOtherContent(t *testing.T) {
+	recs := map[string]string{oeLocal + "#" + oeAttrKey: otelenv.Fingerprint(oeMerged)}
+	root := otelUninstallRepo(t, "{}\n", recs, true)
+	write(t, root, oeLocal, `{"model": "opus", "env": {"`+oeAttrKey+`": "`+oeMerged+`"}}`+"\n")
+	r := runUninstall(t, root)
+	if r.code != 0 {
+		t.Fatalf("uninstall: rc %d\n%s%s", r.code, r.out, r.err)
+	}
+	if got := jsonContent(t, read(t, root, oeLocal)); got != `{"model":"opus"}` {
+		t.Errorf("settings.local.json = %s", got)
+	}
+	if !strings.Contains(r.err, "kept: "+oeLocal) {
+		t.Errorf("no kept note:\n%s", r.err)
+	}
+}
+
+// Red when a colleague's record of a personal file that is absent here makes uninstall fail, write
+// that file, or report something.
+func TestUninstall_ignoresRecordOfAbsentFile(t *testing.T) {
+	recs := map[string]string{oeLocal + "#" + oeAttrKey: otelenv.Fingerprint(oeMerged)}
+	root := otelUninstallRepo(t, "{}\n", recs, false)
+	r := runUninstall(t, root)
+	if r.code != 0 {
+		t.Fatalf("uninstall: rc %d\n%s%s", r.code, r.out, r.err)
+	}
+	wantNoFile(t, root, oeLocal)
+	if strings.Contains(r.err, oeLocal) {
+		t.Errorf("uninstall notes the absent file:\n%s", r.err)
+	}
+}
+
+// Red when the env stays after the hooks are gone, or the file holding both is not removed.
+func TestUninstall_removesOtelEnvNextToInitHooks(t *testing.T) {
+	root := newRepo(t)
+	if r := run(t, root, "", packsWithPermissions()); r.code != 0 {
+		t.Fatalf("init: rc %d\n%s%s", r.code, r.out, r.err)
+	}
+	c := readCreated(t, root)
+	c.OtelBlocks = map[string]string{oeShared + "#OTEL_METRICS_EXPORTER": otelenv.Fingerprint("otlp")}
+	write(t, root, created.Path, string(created.Encode(c)))
+	doc := read(t, root, oeShared)
+	write(t, root, oeShared, strings.Replace(doc, "{", `{"env": {"OTEL_METRICS_EXPORTER": "otlp"},`, 1))
+	r := runUninstall(t, root)
+	if r.code != 0 {
+		t.Fatalf("uninstall: rc %d\n%s%s", r.code, r.out, r.err)
+	}
+	wantNoFile(t, root, oeShared)
+	if strings.Contains(r.err, oeKept) {
+		t.Errorf("false kept note:\n%s", r.err)
+	}
+}
+
+// Red when the OTel revert deletes an init-created settings.json but leaves its plan holding the
+// env, so revertSettings reports a kept note for a file that is gone.
+func TestUninstall_noKeptNoteWhenOnlyOtelEnvWasLeft(t *testing.T) {
+	recs := map[string]string{oeShared + "#OTEL_METRICS_EXPORTER": otelenv.Fingerprint("otlp")}
+	root := otelUninstallRepo(t, `{"env": {"OTEL_METRICS_EXPORTER": "otlp"}}`+"\n", recs, false)
+	r := runUninstall(t, root)
+	if r.code != 0 {
+		t.Fatalf("uninstall: rc %d\n%s%s", r.code, r.out, r.err)
+	}
+	wantNoFile(t, root, oeShared)
+	if strings.Contains(r.err, oeKept) {
+		t.Errorf("false kept note:\n%s", r.err)
+	}
+}
+
+// userOtelRepo is otelUninstallRepo with records of the user settings and a user settings file
+// holding body ("" for none) in a temporary directory, never the real ~/.claude.
+func userOtelRepo(t *testing.T, body string, records map[string]string) (root, user string) {
+	t.Helper()
+	root = otelUninstallRepo(t, "{}\n", records, false)
+	user = filepath.Join(t.TempDir(), "claude", "settings.json")
+	if underRealClaude(user) {
+		t.Fatalf("user settings %s under the real ~/.claude", user)
+	}
+	if body != "" {
+		if err := os.MkdirAll(filepath.Dir(user), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(user, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return root, user
+}
+
+// withUserSettings points uninstall at the user settings file user and at a host.toml whose
+// [otel_collector] has claude_env = true: this user opted in through init.
+func withUserSettings(user string) func(*Options) {
+	return withUserHost(user, otelTableHeader+"\n"+oeClaudeOn)
+}
+
+// withUserHost is withUserSettings with a host.toml holding body next to user.
+func withUserHost(user, body string) func(*Options) {
+	return func(o *Options) {
+		o.UserSettings = func() (string, error) { return user, nil }
+		o.HostTOML = filepath.Join(filepath.Dir(filepath.Dir(user)), "host.toml")
+		if err := os.WriteFile(o.HostTOML, []byte(body), 0o600); err != nil {
+			panic(err)
+		}
+	}
+}
+
+// Red when uninstall removes user keys of a user who never opted in through init: the values are
+// the same for everyone, so a colleague's tracked record proves nothing about a hand-set value.
+func TestUninstall_keepsUserKeysWithoutOptIn(t *testing.T) {
+	body := `{"env": {"CLAUDE_CODE_ENABLE_TELEMETRY": "1", "OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:4318"}}` + "\n"
+	recs := map[string]string{
+		oeUserRec + oeEnableKey: otelenv.Fingerprint("1"),
+		oeUserRec + oeEndKey:    otelenv.Fingerprint(oeLocalURL),
+	}
+	for name, host := range map[string]string{
+		"unset": otelTableHeader + "\n",
+		"off":   otelTableHeader + "\nclaude_env = false\n",
+		"none":  "",
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, user := userOtelRepo(t, body, recs)
+			r := runUninstall(t, root, withUserHost(user, host))
+			if r.code != 0 {
+				t.Fatalf("uninstall: rc %d\n%s%s", r.code, r.out, r.err)
+			}
+			if got, err := os.ReadFile(user); err != nil || string(got) != body {
+				t.Errorf("user settings changed: %v\n%s", err, got)
+			}
+			if n := strings.Count(r.err, user); n != 1 {
+				t.Errorf("want one note naming %s, got %d:\n%s", user, n, r.err)
+			}
+			mustContain(t, "stderr", r.err, "note: ", "claude_env")
+			if strings.Contains(r.out, "+++ b/"+user) {
+				t.Errorf("a diff of the user settings:\n%s", r.out)
+			}
+		})
+	}
+}
+
+// Red when uninstall leaves a user key init wrote, removes an edited one or another key, stays
+// silent about the edit, or does not say that the key applied to every repo.
+func TestUninstall_removesUserLevelKeysInitWrote(t *testing.T) {
+	recs := map[string]string{
+		oeUserRec + oeEnableKey:             otelenv.Fingerprint("1"),
+		oeUserRec + oeLogsKey:               otelenv.Fingerprint("otlp"),
+		oeUserRec + "OTEL_METRICS_EXPORTER": otelenv.Fingerprint("otlp"),
+	}
+	root, user := userOtelRepo(t, "{\n  \"model\": \"x\",\n  \"env\": {\n    \"CLAUDE_CODE_ENABLE_TELEMETRY\": \"1\",\n    \"OTEL_LOGS_EXPORTER\": \"console\",\n    \"MINE\": \"m\"\n  }\n}\n", recs)
+	r := runUninstall(t, root, withUserSettings(user))
+	if r.code != 0 {
+		t.Fatalf("uninstall: rc %d\n%s%s", r.code, r.out, r.err)
+	}
+	got, err := os.ReadFile(user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := jsonContent(t, string(got)); c != `{"env":{"MINE":"m","OTEL_LOGS_EXPORTER":"console"},"model":"x"}` {
+		t.Errorf("user settings = %s", c)
+	}
+	mustContain(t, "stderr", r.err, "kept: "+user+" "+oeLogsKey+" is veranderd; init schreef hem", oeEnableKey, "al je repos")
+	if strings.Contains(r.err, "OTEL_METRICS_EXPORTER") || strings.Contains(r.err, "kept: "+user+" "+oeEnableKey) {
+		t.Errorf("note on an absent or a removed key:\n%s", r.err)
+	}
+	mustContain(t, "diff", r.out, "+++ b/"+user, `-    "CLAUDE_CODE_ENABLE_TELEMETRY": "1",`)
+}
+
+// Red when uninstall deletes the user settings, keeps an emptied env, or changes their mode.
+func TestUninstall_emptiedUserEnvKeepsFile(t *testing.T) {
+	recs := map[string]string{oeUserRec + oeEnableKey: otelenv.Fingerprint("1")}
+	root, user := userOtelRepo(t, `{"env": {"CLAUDE_CODE_ENABLE_TELEMETRY": "1"}}`+"\n", recs)
+	if r := runUninstall(t, root, withUserSettings(user)); r.code != 0 {
+		t.Fatalf("uninstall: rc %d\n%s%s", r.code, r.out, r.err)
+	}
+	got, err := os.ReadFile(user)
+	if err != nil {
+		t.Fatalf("user settings gone: %v", err)
+	}
+	if c := jsonContent(t, string(got)); c != `{}` {
+		t.Errorf("user settings = %s", c)
+	}
+	if fi, err := os.Stat(user); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("mode changed: %v %v", fi.Mode().Perm(), err)
+	}
+}
+
+// Red when a record of the user settings, with no such file here, makes uninstall fail, create it
+// or report it, or when the record is taken for a path in the repo.
+func TestUninstall_userRecordWithoutFile(t *testing.T) {
+	root, user := userOtelRepo(t, "", map[string]string{oeUserRec + oeEnableKey: otelenv.Fingerprint("1")})
+	const lookalike = `{"env": {"CLAUDE_CODE_ENABLE_TELEMETRY": "1"}}` + "\n"
+	write(t, root, userRecordFile, lookalike)
+	r := runUninstall(t, root, withUserSettings(user))
+	if got := read(t, root, userRecordFile); got != lookalike {
+		t.Errorf("a repo file named %s was changed:\n%s", userRecordFile, got)
+	}
+	if r.code != 0 {
+		t.Fatalf("uninstall: rc %d\n%s%s", r.code, r.out, r.err)
+	}
+	if _, err := os.Stat(user); !os.IsNotExist(err) {
+		t.Errorf("user settings created: %v", err)
+	}
+	if strings.Contains(r.err, user) || strings.Contains(r.err, oeEnableKey) {
+		t.Errorf("uninstall notes the absent user settings:\n%s", r.err)
+	}
+}
+
+// Red when a declined uninstall changes the user settings anyway.
+func TestUninstall_declinedLeavesUserSettings(t *testing.T) {
+	body := `{"env": {"CLAUDE_CODE_ENABLE_TELEMETRY": "1"}}` + "\n"
+	root, user := userOtelRepo(t, body, map[string]string{oeUserRec + oeEnableKey: otelenv.Fingerprint("1")})
+	r := runUninstall(t, root, withUserSettings(user), func(o *Options) { o.Yes = false; o.In = strings.NewReader("n\n") })
+	if r.code == 0 {
+		t.Fatalf("declined uninstall: rc 0\n%s", r.out)
+	}
+	if got, err := os.ReadFile(user); err != nil || string(got) != body {
+		t.Errorf("user settings changed: %v\n%s", err, got)
 	}
 }

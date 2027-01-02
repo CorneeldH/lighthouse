@@ -59,6 +59,7 @@ func TestKeyListsMatchLoaders(t *testing.T) {
 			"otel_collector.enabled": "bool", "otel_collector.max_size_mb": "int",
 			"otel_collector.max_age_days": "int", "otel_collector.forward": "str",
 			"otel_collector.forward_protocol": "str", "otel_collector.headers": "list[str]",
+			"otel_collector.claude_env": "bool",
 		}},
 		{"node", NodeKeys(), map[string]string{"node.token_file": "str"}},
 	}

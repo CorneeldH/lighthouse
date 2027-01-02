@@ -1056,3 +1056,27 @@ func TestLoadOtelCollectorForwardWithSecretIsRejectedWithoutEcho(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadOtelCollector_claudeEnv(t *testing.T) {
+	for name, tc := range map[string]struct {
+		body   string
+		claude Tristate
+	}{
+		"true":   {"[otel_collector]\nclaude_env = true\n", On},
+		"false":  {"[otel_collector]\nclaude_env = false\n", Off},
+		"absent": {"[otel_collector]\n", Unset},
+	} {
+		got, err := LoadOtelCollector(writeHost(t, tc.body))
+		if err != nil || got.ClaudeEnv != tc.claude {
+			t.Errorf("%s: ClaudeEnv = %v (err %v); want %v",
+				name, got.ClaudeEnv, err, tc.claude)
+		}
+	}
+}
+
+func TestLoadOtelCollector_claudeEnvWrongType(t *testing.T) {
+	_, err := LoadOtelCollector(writeHost(t, "[otel_collector]\nclaude_env = \"yes\"\n"))
+	if err == nil {
+		t.Fatal("LoadOtelCollector accepted a string claude_env")
+	}
+}

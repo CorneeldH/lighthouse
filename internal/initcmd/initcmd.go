@@ -103,7 +103,9 @@ type Options struct {
 	HostTOML            string                                                              // "" means $LIGHTHOUSE_HOST_TOML, else ~/.config/lighthouse/host.toml
 	AgentsViewURL       string                                                              // --agentsview-url; "" means http://127.0.0.1:8080
 	ProbeAgentsView     func(ctx context.Context, url string) (bool, error)                 // nil means no probe: agentsview counts as unreachable; the cli wires agentsview.Probe
-	ReadUserEnv         func() (endpoint, protocol string, headerNames []string, err error) // the OTLP env of ~/.claude/settings.json (header names only, never a value); nil reads the real file
+	ReadUserEnv         func() (endpoint, protocol string, headerNames []string, err error) // the OTLP env of the user settings (CLAUDE_CONFIG_DIR or ~/.claude) (header names only, never a value); nil reads the real file
+	ReadUserAttributes  func() (string, error)                                              // OTEL_RESOURCE_ATTRIBUTES of the user settings (CLAUDE_CONFIG_DIR or ~/.claude); nil reads the real file
+	UserSettings        func() (string, error)                                              // the path of the user settings of Claude Code; nil means <CLAUDE_CONFIG_DIR or ~/.claude>/settings.json
 	StateDir            func() (string, error)                                              // the dispatch state directory; nil means collect.DispatchStateDir over the environment
 	HasSystemd          func() bool                                                         // whether systemd --user answers; nil asks the real systemctl
 	UnitDir             func() (string, error)                                              // the systemd user unit directory; nil means ~/.config/systemd/user
@@ -287,7 +289,7 @@ func execute(o Options) error {
 	runAudit(o, root, initialized, len(paths))
 	runImportsBaseline(o, root, initialized, len(paths))
 	syncLabels(o, root)
-	return finishOffers(o, in, noChanges)
+	return finishOffers(o, in, root, repo, noChanges)
 }
 
 // unitChanges decides per unit against the manifest and the files of the run, and refuses a
@@ -305,9 +307,10 @@ func unitChanges(o Options, root string, desired []packs.Unit, m manifest.Manife
 	return changes, refuseConflicts(o, changes)
 }
 
-// finishOffers asks the host and agentsview questions and, when nothing changed and nothing
-// failed, ends the output with `No changes.`: the reports and notes above it come first.
-func finishOffers(o Options, in *prompt.Reader, noChanges bool) error {
+// finishOffers asks the host, agentsview and OTel questions and, when nothing changed and
+// nothing failed, ends the output with `No changes.`: the reports and notes above it come first.
+// repo is the [forge] repo of the run, for the OTel env.
+func finishOffers(o Options, in *prompt.Reader, root, repo string, noChanges bool) error {
 	if o.WorktreeOnly {
 		return finishQuietly(o, noChanges)
 	}
@@ -320,7 +323,11 @@ func finishOffers(o Options, in *prompt.Reader, noChanges bool) error {
 	if err := offerOtelCollector(o, in); err != nil {
 		return err
 	}
-	if noChanges {
+	wrote, err := offerOtelEnv(o, in, root, repo)
+	if err != nil {
+		return err
+	}
+	if noChanges && !wrote {
 		_, _ = fmt.Fprintln(o.Out, "No changes.")
 	}
 	return nil

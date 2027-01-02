@@ -16,6 +16,8 @@ const (
 	lintShLib      = ".lighthouse/scripts/lib/shellcheck-bin.sh"
 	lintShStep     = ".lighthouse/scripts/shellcheck-repo.sh"
 	lintComponents = ".lighthouse/components.toml"
+	lintPacksFile  = ".lighthouse/manifest.toml"
+	lintCI         = ".github/workflows/ci.yml"
 )
 
 const lintWorkflow = "on: [push]\njobs:\n  lint:\n    runs-on: ubuntu-latest\n    steps:\n      - run: " + lintShStep + "\n"
@@ -28,13 +30,13 @@ const lintGitLab = "lint:\n  script:\n    - " + lintShStep + "\n"
 // lintShellFiles is a wired shell repo with the given manifest packages.
 func lintShellFiles(packages string) map[string]string {
 	return map[string]string{
-		".lighthouse/manifest.toml": "version = \"dev\"\npackages = [" + packages + "]\n",
+		lintPacksFile: "version = \"dev\"\npackages = [" + packages + "]\n",
 		lintShHook: "#!/bin/sh\nBLOCKING_RULES=\"SC2164,SC2046,SC2115,SC2155,SC2034,strict-style\"\n" +
 			"NON_LINTER_RULES=\"strict-style\"\n",
-		lintShLib:                  "#!/usr/bin/env bash\nSHELLCHECK_PIN=0.11.0\n",
-		".github/workflows/ci.yml": lintWorkflow,
-		lintComponents:             lintVulnOff,
-		"x.sh":                     "#!/bin/sh\necho x\n",
+		lintShLib:      "#!/usr/bin/env bash\nSHELLCHECK_PIN=0.11.0\n",
+		lintCI:         lintWorkflow,
+		lintComponents: lintVulnOff,
+		"x.sh":         "#!/bin/sh\necho x\n",
 	}
 }
 
@@ -57,7 +59,7 @@ func TestLintCheckWiredRepoExit0(t *testing.T) {
 
 func TestLintCheckMissingExit1WithLines(t *testing.T) {
 	files := lintShellFiles(`"shell"`)
-	delete(files, ".github/workflows/ci.yml")
+	delete(files, lintCI)
 	newImportsRepo(t, "", files)
 	code, out, errOut := runLint(t, "check")
 	if code != 1 || !strings.Contains(out, "shellcheck — ") || strings.Count(out, "\n") != 1 || errOut != "" {
@@ -123,7 +125,7 @@ func TestLintCheckFlagErrorExit3(t *testing.T) {
 }
 
 func TestLintCheckEmptyManifestExit0Silent(t *testing.T) {
-	newImportsRepo(t, "", map[string]string{".lighthouse/manifest.toml": "version = \"dev\"\npackages = [\"core\"]\n", lintComponents: lintVulnOff})
+	newImportsRepo(t, "", map[string]string{lintPacksFile: "version = \"dev\"\npackages = [\"core\"]\n", lintComponents: lintVulnOff})
 	code, out, errOut := runLint(t, "check")
 	if code != 0 || out != "" || errOut != "" {
 		t.Errorf("code=%d stdout=%q stderr=%q", code, out, errOut)
@@ -132,13 +134,13 @@ func TestLintCheckEmptyManifestExit0Silent(t *testing.T) {
 
 func TestLintCheckDirFlagNodeRoot(t *testing.T) {
 	newImportsRepo(t, "", map[string]string{
-		".lighthouse/manifest.toml": "version = \"dev\"\npackages = [\"node\"]\n",
-		"web/package.json":          `{"name":"web","scripts":{"lint":"eslint ."},"devDependencies":{"eslint":"10.13.0"}}` + "\n",
-		"web/eslint.config.js":      "import js from '@eslint/js'\nexport default [{ extends: [js.configs.recommended] }]\n",
-		"web/src/app.js":            "export const x = 1\n",
-		lintComponents:              lintVulnOff,
-		"other/package.json":        `{"name":"other"}` + "\n",
-		".github/workflows/ci.yml": "on: [push]\njobs:\n  lint:\n    runs-on: ubuntu-latest\n    defaults:\n      run:\n        working-directory: web\n" +
+		lintPacksFile:          "version = \"dev\"\npackages = [\"node\"]\n",
+		"web/package.json":     `{"name":"web","scripts":{"lint":"eslint ."},"devDependencies":{"eslint":"10.13.0"}}` + "\n",
+		"web/eslint.config.js": "import js from '@eslint/js'\nexport default [{ extends: [js.configs.recommended] }]\n",
+		"web/src/app.js":       "export const x = 1\n",
+		lintComponents:         lintVulnOff,
+		"other/package.json":   `{"name":"other"}` + "\n",
+		lintCI: "on: [push]\njobs:\n  lint:\n    runs-on: ubuntu-latest\n    defaults:\n      run:\n        working-directory: web\n" +
 			"    steps:\n      - run: npm ci\n      - run: npm run lint\n",
 	})
 	if code, out, _ := runLint(t, "check"); code != 1 || !strings.Contains(out, "other/") {
@@ -152,7 +154,7 @@ func TestLintCheckDirFlagNodeRoot(t *testing.T) {
 
 func TestLintCheckForgeKindFromConfig(t *testing.T) {
 	files := lintShellFiles(`"shell"`)
-	delete(files, ".github/workflows/ci.yml")
+	delete(files, lintCI)
 	files[".gitlab-ci.yml"] = lintGitLab
 	newImportsRepo(t, "[forge]\nkind = \"gitlab\"\n", files)
 	if code, out, errOut := runLint(t, "check"); code != 0 || out != "shellcheck: wired\n" || errOut != "" {
@@ -185,5 +187,65 @@ func TestLintCheckVulnScanFindingBeatsUnchecked(t *testing.T) {
 	code, out, errOut := runLint(t, "check")
 	if code != 1 || !strings.Contains(out, "lighthouse-vuln-scan.yml") || !strings.Contains(errOut, "COULD NOT CHECK") {
 		t.Errorf("code=%d stdout=%q stderr=%q", code, out, errOut)
+	}
+}
+
+// lintPowershellFiles is a wired PowerShell repo with the given manifest packages.
+func lintPowershellFiles(packages string) map[string]string {
+	rules := "PSAvoidUsingInvokeExpression,PSAvoidUsingPlainTextForPassword," +
+		"PSAvoidUsingConvertToSecureStringWithPlainText,PSAvoidUsingEmptyCatchBlock,PSUseDeclaredVarsMoreThanAssignments"
+	return map[string]string{
+		lintPacksFile: "version = \"dev\"\npackages = [" + packages + "]\n",
+		".claude/hooks/lighthouse/powershell-lint-check.sh": "#!/bin/sh\nBLOCKING_RULES=\"" + rules + "\"\n",
+		".psscriptanalyzer-version":                         "1.23.0\n",
+		lintCI: "on: [push]\njobs:\n  lint:\n    runs-on: ubuntu-latest\n    steps:\n" +
+			"      - shell: pwsh\n        run: |\n          Install-Module PSScriptAnalyzer -RequiredVersion 1.23.0 -Force\n" +
+			"          Invoke-ScriptAnalyzer -Path . -Recurse -EnableExit\n",
+		lintComponents: lintVulnOff,
+		"x.ps1":        "Write-Host x\n",
+	}
+}
+
+func TestLintCheckPowershellWiredExit0(t *testing.T) {
+	newImportsRepo(t, "", lintPowershellFiles(`"core", "powershell"`))
+	code, out, errOut := runLint(t, "check")
+	if code != 0 || out != "psscriptanalyzer: wired\n" || errOut != "" {
+		t.Errorf("code=%d stdout=%q stderr=%q", code, out, errOut)
+	}
+}
+
+func TestLintCheckPowershellNoPinExit1(t *testing.T) {
+	files := lintPowershellFiles(`"powershell"`)
+	delete(files, ".psscriptanalyzer-version")
+	newImportsRepo(t, "", files)
+	code, out, errOut := runLint(t, "check")
+	if code != 1 || !strings.Contains(out, "pin missing") || errOut != "" {
+		t.Errorf("code=%d stdout=%q stderr=%q", code, out, errOut)
+	}
+}
+
+func TestLintCheckPowershellNoCIStepExit1(t *testing.T) {
+	files := lintPowershellFiles(`"powershell"`)
+	delete(files, lintCI)
+	newImportsRepo(t, "", files)
+	code, out, errOut := runLint(t, "check")
+	if code != 1 || !strings.Contains(out, "psscriptanalyzer — ") || errOut != "" {
+		t.Errorf("code=%d stdout=%q stderr=%q", code, out, errOut)
+	}
+}
+
+func TestLintCheckLangPowershellNotInstalledExit3(t *testing.T) {
+	newImportsRepo(t, "", lintShellFiles(`"shell"`))
+	code, out, errOut := runLint(t, "check", "--lang", "powershell")
+	if code != 3 || out != "" || !strings.Contains(errOut, "--lang powershell is not installed") {
+		t.Errorf("code=%d stdout=%q stderr=%q", code, out, errOut)
+	}
+}
+
+func TestLintCheckUnknownPackExit3(t *testing.T) {
+	newImportsRepo(t, "", lintShellFiles(`"core", "shell", "mystery"`))
+	code, _, errOut := runLint(t, "check")
+	if code != 3 || !strings.Contains(errOut, "no lint checker for pack mystery") {
+		t.Errorf("code=%d stderr=%q", code, errOut)
 	}
 }
