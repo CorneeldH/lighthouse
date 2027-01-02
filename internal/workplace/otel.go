@@ -11,6 +11,9 @@ import (
 	"strings"
 )
 
+// lighthouseAttrPrefix is the namespace of our resource attributes.
+const lighthouseAttrPrefix = "lighthouse."
+
 // OtelSpec describes the OTLP settings a started run gets, so its telemetry
 // carries the chain coupling (issue, repo, run, chain part, lane) at the source.
 type OtelSpec struct {
@@ -66,6 +69,8 @@ func (o OtelSpec) SettingsJSON() ([]byte, error) {
 
 // MergeResourceAttributes merges a user OTEL_RESOURCE_ATTRIBUTES value with
 // ours: user keys that are not ours keep their order, then our keys sorted.
+// Every user key in the lighthouse namespace is dropped, also one ours omits,
+// so a stale lighthouse.issue from the user's environment never survives.
 // Empty entries and entries without "=" are dropped; values stay byte-for-byte.
 func MergeResourceAttributes(user string, ours map[string]string) string {
 	var parts []string
@@ -74,7 +79,7 @@ func MergeResourceAttributes(user string, ours map[string]string) string {
 		if !ok || k == "" {
 			continue
 		}
-		if _, mine := ours[k]; mine {
+		if _, mine := ours[k]; mine || strings.HasPrefix(k, lighthouseAttrPrefix) {
 			continue
 		}
 		parts = append(parts, entry)

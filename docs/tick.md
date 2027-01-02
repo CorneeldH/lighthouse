@@ -1172,7 +1172,9 @@ Per start:
   uit de procesomgeving) aangevuld met `lighthouse.issue` (alleen
   boven 0), `lighthouse.repo`, `lighthouse.run_id`, `lighthouse.chain_part` (uit het eerste woord
   van de prompt; weggelaten als het onbekend is) en `lighthouse.lane` (`native`, `standard` of
-  `scheduled`). Bij een dubbele sleutel wint die van lighthouse. Ook een onderzoek-run krijgt dit,
+  `scheduled`). Bij een dubbele sleutel wint die van lighthouse, en elke sleutel van de gebruiker
+  die met `lighthouse.` begint valt weg, ook een die lighthouse zelf weglaat: een oude
+  `lighthouse.issue` uit de omgeving overleeft niet. Ook een onderzoek-run krijgt dit,
   met lane `standard`. Bekende grens: een `OTEL_RESOURCE_ATTRIBUTES` in `.claude/settings.local.json`
   wordt niet samengevoegd; de waarde uit `--settings` wint.
 - Een fout bij het voorbereiden is één logregel: de run start zonder OTel. Telemetrie houdt een

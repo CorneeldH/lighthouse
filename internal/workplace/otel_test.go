@@ -21,6 +21,8 @@ func TestMergeResourceAttributes(t *testing.T) {
 		{"empty user", "", map[string]string{"x": "1"}, "x=1"},
 		{"empty entry dropped, bytes kept", "k=v%2Cw,", map[string]string{}, "k=v%2Cw"},
 		{"junk dropped", "junk,a=1", map[string]string{"a": "2"}, "a=2"},
+		{"stale lighthouse key dropped", "lighthouse.issue=9,a=1", map[string]string{"lighthouse.repo": "o/r"}, "a=1,lighthouse.repo=o/r"},
+		{"every lighthouse key dropped", "lighthouse.chain_part=plan,lighthouse.x=1,lighthousex=2", map[string]string{}, "lighthousex=2"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -103,7 +105,7 @@ func TestSettingsJSONHasNoSecrets(t *testing.T) {
 }
 
 func TestSettingsJSONOmitsEmptyChainPartAndIssue(t *testing.T) {
-	_, raw := settingsEnv(t, OtelSpec{Endpoint: "e", Repo: "r", RunID: 1, Lane: "l"})
+	_, raw := settingsEnv(t, OtelSpec{Endpoint: "e", Repo: "r", RunID: 1, Lane: "l", UserResourceAttrs: "lighthouse.issue=9,lighthouse.chain_part=plan"})
 	if strings.Contains(raw, "chain_part") || strings.Contains(raw, "lighthouse.issue") {
 		t.Errorf("empty chain_part/issue must be omitted: %s", raw)
 	}
