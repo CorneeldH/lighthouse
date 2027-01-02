@@ -64,7 +64,7 @@ var exemptMethods = []string{
 	"Kind", "Login", "Role", "Issue", "OpenIssues", "ClosedInMilestone", "BlockedBy", "Blocking",
 	"Planning", "PrioInputs", "Comments", "Acknowledge", "Acknowledgers", "MergePR", "RerunJob",
 	"DeleteBranch", "Security", "EnableSecurity", "OpenPRs", "OpenPRsWithStatus", "MergedPRs",
-	"ClosedIssues", "MilestonedIssues", "BranchPRs", "PullHeads", "IssueClosingHeads", "BoardItems",
+	"ClosedIssues", "MilestonedIssues", "BranchPRs", "ListOpenPRs", "PullHeads", "IssueClosingHeads", "BoardItems",
 	"BoardStatuses", "IssueItem", "AddToBoard", "SetStatus", "Visibility", "ListIssues",
 	"SearchIssues", "Change", "ListChanges", "IssueChanges", "Closer", "Reopens", "ChangeComments",
 	"Checks", "ChangeFiles", "ChangedPaths", "RefChecks", "JobLog", "JobRuns", "Milestones",

@@ -86,7 +86,8 @@ export function PrioritiesTab(): JSX.Element {
         status: statusBoard(inView, graph, milestoneSelected, waitsSelected).open,
       } satisfies Record<ViewId, number>,
       // Milestones that get a colour, per view: Dependencies and Status share the milestones of the
-      // repos in view, so a colour does not change while the filter narrows; Milestones its rows.
+      // repos in view, Milestones its rows. The colour itself depends on repo place and number only,
+      // so it does not change while the filter narrows.
       inViewMilestones: {
         deps: statusMilestones,
         milestones: rows.map((m) => ({ repo: m.repo, number: m.number, title: m.title, url: m.url })),
@@ -96,7 +97,7 @@ export function PrioritiesTab(): JSX.Element {
   }, [repos, graph, selected, milestoneSelected, waitsSelected])
   const prefix = selected.size > 1
   const shown = derived.inViewMilestones[prefs.view]
-  const colors = useMemo(() => assignColors(shown), [shown])
+  const colors = useMemo(() => assignColors(shown, slugs), [shown, slugs])
 
   const update = (next: typeof prefs) => {
     setPrefs(next)

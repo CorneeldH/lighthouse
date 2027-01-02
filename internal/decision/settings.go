@@ -15,6 +15,18 @@ type Settings struct {
 	Deciders   map[string]DeciderKind
 	Errs       map[string]error
 	AdoptKinds []string // scheduled jobs whose candidates the adopt point may decide; sorted, unique
+	// MergeAuto is the decider of merge-auto per PR kind, from [decisions.merge-auto.<kind>]; a
+	// kind without an entry is human (EffectiveKind).
+	MergeAuto map[PRKind]DeciderKind
+}
+
+// autoAllowed is the deciders a PR kind may have at merge-auto: the pins PR changes what the
+// repo pins, so only a human decides it. Agent and classifier are allowed for no kind.
+var autoAllowed = map[PRKind][]DeciderKind{
+	KindDependabot: {KindRule, KindHuman},
+	KindScheduled:  {KindRule, KindHuman},
+	KindRelease:    {KindRule, KindHuman},
+	KindPins:       {KindHuman},
 }
 
 // ParseSettings reads the [decisions] table. Invalid TOML is an error for the whole file; a file
@@ -29,6 +41,10 @@ func ParseSettings(data []byte) (Settings, error) {
 	}
 	s := Settings{Deciders: map[string]DeciderKind{}, Errs: map[string]error{}}
 	for name, prim := range doc.Decisions {
+		if name == PointMergeAuto {
+			s.parseMergeAuto(md, prim)
+			continue
+		}
 		entry, err := parsePoint(md, name, prim)
 		if err != nil {
 			s.Errs[name] = err
@@ -40,6 +56,56 @@ func ParseSettings(data []byte) (Settings, error) {
 		}
 	}
 	return s, nil
+}
+
+// parseMergeAuto reads [decisions.merge-auto.<kind>] into s: a fault in any kind is one error for
+// the point (no silent fallback) and leaves the point without settings.
+func (s *Settings) parseMergeAuto(md toml.MetaData, prim toml.Primitive) {
+	kinds, err := parseAutoKinds(md, prim)
+	if err != nil {
+		s.Errs[PointMergeAuto] = err
+		return
+	}
+	s.MergeAuto = kinds
+}
+
+// parseAutoKinds validates the per-kind tables of merge-auto.
+func parseAutoKinds(md toml.MetaData, prim toml.Primitive) (map[PRKind]DeciderKind, error) {
+	var raw map[string]struct {
+		Decider *string `toml:"decider"`
+	}
+	if err := md.PrimitiveDecode(prim, &raw); err != nil {
+		return nil, fmt.Errorf("%s: want one table per kind: %w", PointMergeAuto, err)
+	}
+	out := map[PRKind]DeciderKind{}
+	for name, entry := range raw {
+		kind := PRKind(name)
+		allowed, ok := autoAllowed[kind]
+		if !ok {
+			return nil, fmt.Errorf("%s: unknown kind %q", PointMergeAuto, name)
+		}
+		if entry.Decider == nil {
+			return nil, fmt.Errorf("%s.%s: decider is missing", PointMergeAuto, name)
+		}
+		d := DeciderKind(*entry.Decider)
+		if !slices.Contains(allowed, d) {
+			return nil, fmt.Errorf("%s.%s: decider %q is not one of %v", PointMergeAuto, name, *entry.Decider, allowed)
+		}
+		out[kind] = d
+	}
+	return out, nil
+}
+
+// EffectiveKind is the decider of merge-auto for one PR kind: the setting of that kind, else
+// human. A fault in [decisions.merge-auto] gives human and the error.
+func EffectiveKind(s Settings, kind PRKind) (DeciderKind, error) {
+	if err := s.Errs[PointMergeAuto]; err != nil {
+		return KindHuman, err
+	}
+	if d, ok := s.MergeAuto[kind]; ok {
+		return d, nil
+	}
+	return KindHuman, nil
 }
 
 // pointEntry is the validated entry of one point: its decider and, for adopt, its sorted kinds.

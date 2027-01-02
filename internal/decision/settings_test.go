@@ -283,3 +283,102 @@ func TestEffectiveDesignAgentNeedsJudge(t *testing.T) {
 		t.Errorf("judge: %s, %v; want agent, nil", got, err)
 	}
 }
+
+func parseOrFatal(t *testing.T, text string) Settings {
+	t.Helper()
+	s, err := ParseSettings([]byte(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// Red when merge loses its rule default: a green own PR must keep merging without a setting.
+func TestMergeDefaultsToRule(t *testing.T) {
+	got, err := Effective(PointMerge, parseOrFatal(t, ""), nil, nil)
+	if err != nil || got != KindRule {
+		t.Errorf("Effective(merge) = %v, %v, want rule", got, err)
+	}
+}
+
+// Red when a human setting of merge is not read.
+func TestMergeHumanSetting(t *testing.T) {
+	s := parseOrFatal(t, "[decisions.merge]\ndecider = \"human\"\n")
+	if got, err := Effective(PointMerge, s, nil, nil); err != nil || got != KindHuman {
+		t.Errorf("Effective(merge) = %v, %v, want human", got, err)
+	}
+}
+
+// Red when a kind without a setting is anything but human.
+func TestMergeAutoDefaultsToHumanPerKind(t *testing.T) {
+	s := parseOrFatal(t, "[decisions.merge-auto.release]\ndecider = \"rule\"\n")
+	for kind, want := range map[PRKind]DeciderKind{
+		KindDependabot: KindHuman, KindScheduled: KindHuman, KindPins: KindHuman, KindRelease: KindRule,
+	} {
+		if got, err := EffectiveKind(s, kind); err != nil || got != want {
+			t.Errorf("EffectiveKind(%s) = %v, %v, want %v", kind, got, err, want)
+		}
+	}
+}
+
+// Red when agent, classifier, rule for pins or an unknown kind is accepted or falls back silently.
+func TestMergeAutoRejectsClassifierAgentAndPinsRule(t *testing.T) {
+	for _, body := range []string{
+		"[decisions.merge-auto.dependabot]\ndecider = \"agent\"\n",
+		"[decisions.merge-auto.scheduled]\ndecider = \"classifier\"\n",
+		"[decisions.merge-auto.pins]\ndecider = \"rule\"\n",
+		"[decisions.merge-auto.nope]\ndecider = \"human\"\n",
+		"[decisions.merge-auto.release]\n",
+		"[decisions.merge-auto]\ndecider = \"rule\"\n",
+		"[decisions.merge]\ndecider = \"agent\"\n",
+	} {
+		s := parseOrFatal(t, body)
+		if len(s.Errs) != 1 {
+			t.Errorf("%q: Errs = %v, want one", body, s.Errs)
+		}
+		if _, err := EffectiveKind(s, KindDependabot); strings.Contains(body, "merge-auto") && err == nil {
+			t.Errorf("%q: EffectiveKind has no error", body)
+		}
+	}
+}
+
+// Red when rule is refused for release.
+func TestMergeAutoRuleAllowedForRelease(t *testing.T) {
+	s := parseOrFatal(t, "[decisions.merge-auto.release]\ndecider = \"rule\"\n")
+	if len(s.Errs) != 0 || s.MergeAuto[KindRelease] != KindRule {
+		t.Errorf("Errs = %v, MergeAuto = %v, want rule for release", s.Errs, s.MergeAuto)
+	}
+}
+
+// Red when a release PR without its own setting is anything but human, also next to a rule for
+// another kind: release is the only kind with a parallel merger (chore-merge.yml).
+func TestReleaseKindDefaultHuman(t *testing.T) {
+	for name, body := range map[string]string{
+		"empty":              "",
+		"other kind is rule": "[decisions.merge-auto.dependabot]\ndecider = \"rule\"\n",
+	} {
+		s := parseOrFatal(t, body)
+		if got, err := EffectiveKind(s, KindRelease); err != nil || got != KindHuman {
+			t.Errorf("%s: EffectiveKind(release) = %v, %v, want human", name, got, err)
+		}
+		if _, set := s.MergeAuto[KindRelease]; set {
+			t.Errorf("%s: MergeAuto holds release without a setting", name)
+		}
+	}
+}
+
+// Red when rule for pins parses, or the fault leaves any other kind's rule in force.
+func TestPinsKindRejectsRule(t *testing.T) {
+	s := parseOrFatal(t, "[decisions.merge-auto.pins]\ndecider = \"rule\"\n[decisions.merge-auto.dependabot]\ndecider = \"rule\"\n")
+	if len(s.Errs) != 1 || s.Errs[PointMergeAuto] == nil {
+		t.Fatalf("Errs = %v, want one fault on merge-auto", s.Errs)
+	}
+	for _, kind := range []PRKind{KindPins, KindDependabot} {
+		if got, err := EffectiveKind(s, kind); err == nil || got != KindHuman {
+			t.Errorf("EffectiveKind(%s) = %v, %v, want human with the fault", kind, got, err)
+		}
+	}
+	if ok := parseOrFatal(t, "[decisions.merge-auto.pins]\ndecider = \"human\"\n"); ok.MergeAuto[KindPins] != KindHuman {
+		t.Errorf("human for pins = %v, want accepted", ok.MergeAuto)
+	}
+}

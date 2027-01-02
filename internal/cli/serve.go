@@ -359,6 +359,8 @@ func serve(ctx context.Context, addr, dbPath string, rs serveForge, meta server.
 	_, prioForges := prioritySources(rs.sources)
 	settingsAPI, settingsStopped := startSettings(refreshCtx, levels, prioForges, errOut)
 	slugs := rs.slugs
+	// The judgments end with the refreshers, so a serve error never waits on a running one.
+	backlog := newBacklogServe(refreshCtx, st.DB, cache, rs.sources, roots, errOut)
 	acts := newInboxActs(rs.actors, runStateIn(st.DB))
 	// The role is checked once at the start, in the background so the forge never holds up the
 	// first page; every write checks it again.
@@ -403,6 +405,9 @@ func serve(ctx context.Context, addr, dbPath string, rs serveForge, meta server.
 		AnswerInbox: acts.answer,
 		DoneInbox:   acts.done,
 		AnswerRole:  role.get,
+		// The suggestions read the cached planning, never the forge.
+		BacklogSuggestions: backlog.suggestions,
+		BacklogJudge:       backlog.judge,
 	}), ReadHeaderTimeout: 10 * time.Second}
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve(ln) }()
@@ -425,6 +430,8 @@ func serve(ctx context.Context, addr, dbPath string, rs serveForge, meta server.
 	<-cacheStopped
 	<-roleChecked
 	settingsStopped()
+	// A running judgment releases its slot before the store closes.
+	backlog.wait()
 	if err := closeStores(); err != nil && runErr == nil {
 		runErr = err
 	}

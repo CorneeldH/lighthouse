@@ -60,6 +60,7 @@ packages:
 | [internal/runs](../../internal/runs) | Package runs keeps the run state of the dispatcher: which issue or schedule has an open run, and how often a trigger has been tried. |
 | [internal/scheduled](../../internal/scheduled) | Package scheduled plans and describes scheduled runs: jobs the controller starts on a cron schedule instead of on an issue. |
 | [internal/scheduled/archscan](../../internal/scheduled/archscan) | Package archscan is the scheduled job architecture-scan: a periodic, unattended scan of the architecture of a repository that leaves one decision issue. |
+| [internal/scheduled/backlogsuggest](../../internal/scheduled/backlogsuggest) | Package backlogsuggest is the scheduled job backlog-suggest: per served repo it has the judge place the backlog issues in the open milestones (backlogjudge.Run), in the controller's process (scheduled.Direct). |
 | [internal/scheduled/citestduration](../../internal/scheduled/citestduration) | Package citestduration is the scheduled job ci-test-duration: per served repo it reads the durations of the CI test jobs and opens one issue (marker on line 1, label ci-test-duration) for every job whose median duration is over ci.test_duration_warn_minutes. |
 | [internal/scheduled/coconutaudit](../../internal/scheduled/coconutaudit) | Package coconutaudit is the scheduled job coconut-audit: per served repo it runs the coconut audit (internal/coconut), which measures per gate, skill, section and test what it ran and caught, and opens or updates one decision issue with the parts that propose to be pruned. |
 | [internal/scheduled/dependabotrepair](../../internal/scheduled/dependabotrepair) | Package dependabotrepair is the scheduled job dependabot-repair: per served repo it opens one issue for every red Dependabot PR (marker on line 1, label dependabot-repair, board status Controller) so the controller starts a session that repairs it, keeps the marker on the PR's head SHA, and closes the issue when the PR is merged, closed or green. |
@@ -168,7 +169,7 @@ The dispatcher is the controller of `lighthouse tick`: it starts, resumes, merge
 ## Rejected approaches
 
 - A second harness for runs; Codex stays the reviewer (direction doc, N1).
-- A merge of a PR that is not the run's own (N3, left to #813), or a switch that turns merging off per repo. A decider per decision point in `[decisions]` is allowed: by default a green PR still merges itself.
+- A switch that turns merging off per repo (N3). A PR that is not the run's own may merge through the decision point `merge-auto` (#813; kind from author and branch prefix, never a fork), and `[decisions.merge] decider = "human"` does not turn the merge off but asks first: by default a green own PR still merges itself.
 - The pusher reading the spec and plan from the worktree: the worktree is untrusted input, so the issue chain is the source.
 - The comment id or a content hash as the key between work file and run: see [meta](meta.md).
 - The tick inside `serve`: nothing would start without `serve`, and it needs a writing endpoint.
