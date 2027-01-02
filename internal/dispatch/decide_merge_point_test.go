@@ -10,6 +10,8 @@ import (
 )
 
 const (
+	greenFixture  = "settle-green-pr-done"
+	seenHead      = "abc123"
 	mergePointArg = "ask-merge:12:abc123"
 	mergePointKey = "decision:merge:pr:12@abc123"
 )
@@ -30,7 +32,7 @@ func askedMerge(head, answer string) decision.Decision {
 // Question about PR #12 on head, and, when decided, the open decision row 6 the human yes opened.
 func mergePointRows(t *testing.T, head string, decided bool) Input {
 	t.Helper()
-	in := loadInput(t, "settle-green-pr-done")
+	in := loadInput(t, greenFixture)
 	humanMergePoint(&in)
 	asked := *row5(&in)
 	asked.Open, asked.Outcome, asked.Reason, asked.EndedAt = false, runs.Question, askArg(decision.PointMerge, 12, head), onDay(11, 0)
@@ -50,10 +52,10 @@ func mergePointRows(t *testing.T, head string, decided bool) Input {
 // before the point existed: one KindMerge of PR 12 on abc123, the same Action either way. Red when
 // mergeReady asks or holds for a point that is not human.
 func TestMergeReadyDefaultMergesLikeToday(t *testing.T) {
-	plain := Decide(loadInput(t, "settle-green-pr-done"))
-	ruled := loadInput(t, "settle-green-pr-done")
+	plain := Decide(loadInput(t, greenFixture))
+	ruled := loadInput(t, greenFixture)
 	ruled.Repos[0].Deciders = map[string]decision.DeciderKind{decision.PointMerge: decision.KindRule}
-	if m := plain[len(plain)-1]; m.Kind != KindMerge || m.PR != 12 || m.HeadSHA != "abc123" {
+	if m := plain[len(plain)-1]; m.Kind != KindMerge || m.PR != 12 || m.HeadSHA != seenHead {
 		t.Fatalf("plain = %+v, want a merge of PR 12 on abc123 last", plain)
 	}
 	if got := Decide(ruled); !reflect.DeepEqual(got, plain) {
@@ -65,14 +67,14 @@ func TestMergeReadyDefaultMergesLikeToday(t *testing.T) {
 // merging. Red when mergeReady ignores the decider, or the Question loses its point, reason,
 // head or session.
 func TestMergeReadyHumanAsksQuestion(t *testing.T) {
-	in := loadInput(t, "settle-green-pr-done")
+	in := loadInput(t, greenFixture)
 	humanMergePoint(&in)
 	got := Decide(in)
 	if s := summary(got); !reflect.DeepEqual(s, []string{"decision_question::" + mergePointArg}) {
 		t.Fatalf("summary = %q, want only the merge Question", s)
 	}
 	a := got[len(got)-1]
-	if want := askedMerge("abc123", ""); a.RunID != 5 || a.PR != 12 || a.HeadSHA != "abc123" || a.Decision == nil || *a.Decision != want {
+	if want := askedMerge(seenHead, ""); a.RunID != 5 || a.PR != 12 || a.HeadSHA != seenHead || a.Decision == nil || *a.Decision != want {
 		t.Errorf("question = %+v, want run 5 asking %+v", a, want)
 	}
 }
@@ -80,8 +82,8 @@ func TestMergeReadyHumanAsksQuestion(t *testing.T) {
 // After a human yes on the seen head the decision row merges that head. Red when mergeReady does
 // not see the yes (decided) for the merge point.
 func TestMergeAfterHumanYesOnSeenHead(t *testing.T) {
-	got := Decide(mergePointRows(t, "abc123", true))
-	if len(got) != 1 || got[0].Kind != KindMerge || got[0].PR != 12 || got[0].HeadSHA != "abc123" || got[0].RunID != decRowID {
+	got := Decide(mergePointRows(t, seenHead, true))
+	if len(got) != 1 || got[0].Kind != KindMerge || got[0].PR != 12 || got[0].HeadSHA != seenHead || got[0].RunID != decRowID {
 		t.Fatalf("got %+v, want one merge of PR 12 on abc123 by row %d", got, decRowID)
 	}
 }
@@ -98,8 +100,8 @@ func TestMergeAfterYesHeadMovedIsNewDecision(t *testing.T) {
 // The human yes to the merge Question opens the decision row under the merge decision key.
 // Red when the answer does not bind to a merge Question (askingRow, decisionsQuestion).
 func TestMergeQuestionYesClaimsDecision(t *testing.T) {
-	in := mergePointRows(t, "abc123", false)
-	q := Action{Decision: &decision.Decision{Point: decision.PointMerge}, PR: 12, HeadSHA: "abc123",
+	in := mergePointRows(t, seenHead, false)
+	q := Action{Decision: &decision.Decision{Point: decision.PointMerge}, PR: 12, HeadSHA: seenHead,
 		PRURL: "https://github.com/o/r/pull/12", Language: "nl"}
 	item7(&in).Comments = append(item7(&in).Comments,
 		Comment{ID: 80, Author: "lh-bot", CreatedAt: "2026-10-31T11:00:00Z", URL: decisionsQuestionURL, Body: renderDecisionsQuestion(q)},
@@ -113,7 +115,7 @@ func TestMergeQuestionYesClaimsDecision(t *testing.T) {
 // While [decisions] cannot be read mergeReady plans nothing, with no decider set: the deliberate
 // change of the default path during an outage. Red when the default path merges on DecisionsErr.
 func TestMergeReadyDecisionsDownPlansNothing(t *testing.T) {
-	in := loadInput(t, "settle-green-pr-done")
+	in := loadInput(t, greenFixture)
 	in.Repos[0].DecisionsErr = "decisions: origin/main does not resolve"
 	for _, a := range Decide(in) {
 		switch a.Kind {
