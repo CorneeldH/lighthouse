@@ -13,6 +13,12 @@ import (
 
 const testGate = "g"
 
+// runID is the id of a decoded run line, or "" when it has none.
+func runID(line map[string]any) string {
+	id, _ := line["id"].(string)
+	return id
+}
+
 // readRunLines returns the lines of the file at path, decoded without a struct so that extra keys
 // stay visible.
 func readRunLines(t *testing.T, path string) []map[string]any {
@@ -67,8 +73,7 @@ func TestAppendRunFileFillsDistinctRunIDs(t *testing.T) {
 		t.Fatalf("lines = %v, want 2", lines)
 	}
 	hex16 := regexp.MustCompile(`^[0-9a-f]{16}$`)
-	first, _ := lines[0]["id"].(string)
-	second, _ := lines[1]["id"].(string)
+	first, second := runID(lines[0]), runID(lines[1])
 	if !hex16.MatchString(first) || !hex16.MatchString(second) || first == second {
 		t.Errorf("ids = %q, %q, want two distinct 16-character hex ids", first, second)
 	}
@@ -118,7 +123,7 @@ func TestAppendRunUsesSeparateFileFromCatchLog(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := readRunLines(t, filepath.Join(dir, key+".runs.jsonl"))
-	if len(lines) != 2 || lines[0]["id"] == "" || lines[0]["id"] == nil {
+	if len(lines) != 2 || runID(lines[0]) == "" {
 		t.Errorf("lines = %v, want 2 lines with an id", lines)
 	}
 }
