@@ -43,7 +43,7 @@ paths:
 
 **Depends on:** [core](core.md), [dispatcher](dispatcher.md), [init](init.md), [product](product.md), [settings](settings.md), [usage](usage.md)
 
-**Used by:** [core](core.md), [dispatcher](dispatcher.md), [product](product.md)
+**Used by:** [core](core.md), [dispatcher](dispatcher.md), [meta](meta.md), [product](product.md)
 <!-- lighthouse:end architecture -->
 
 ## What it does

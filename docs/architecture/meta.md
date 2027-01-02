@@ -77,9 +77,9 @@ paths:
 | [docs/developer/](../developer) | Docs for who works on lighthouse: labels, direction, area docs and the process report. |
 | [changelog.d/](../../changelog.d) | One changelog fragment per PR, assembled into the release notes. |
 
-**Depends on:** [core](core.md), [dispatcher](dispatcher.md), [init](init.md)
+**Depends on:** [core](core.md), [dispatcher](dispatcher.md), [init](init.md), [server](server.md)
 
-**Used by:** [dispatcher](dispatcher.md), [init](init.md), [product](product.md), [settings](settings.md)
+**Used by:** [core](core.md), [dispatcher](dispatcher.md), [init](init.md), [product](product.md), [settings](settings.md)
 <!-- lighthouse:end architecture -->
 
 ## What it does
