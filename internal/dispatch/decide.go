@@ -18,6 +18,7 @@ import (
 	"github.com/CorneeldH/lighthouse/internal/protocol"
 	"github.com/CorneeldH/lighthouse/internal/repoconfig"
 	"github.com/CorneeldH/lighthouse/internal/runs"
+	"github.com/CorneeldH/lighthouse/internal/store"
 	"github.com/CorneeldH/lighthouse/internal/workplace"
 )
 
@@ -86,6 +87,12 @@ type RepoInput struct {
 	// AutoDeciders is the decider of merge-auto per PR kind ([decisions.merge-auto.<kind>]); a kind
 	// without an entry is human.
 	AutoDeciders map[decision.PRKind]decision.DeciderKind `json:"auto_deciders,omitempty"`
+	// PRDecisions are the stored decisions (pr_decisions) on the automatic PRs of the snapshot at
+	// their current head, read by the tick; Decide only reads them.
+	PRDecisions map[PRKey]store.PRDecision `json:"pr_decisions,omitempty"`
+	// Bots are the forge logins ClassifyPR compares a PR author with: [ci] bot_login of the repo
+	// and the token login of the tick.
+	Bots decision.BotIdentities `json:"bots,omitzero"`
 	// DecisionsErr is why [decisions] could not be read this tick: no decision point of the repo
 	// acts then (the pusher is not started, the run stays open).
 	DecisionsErr string `json:"decisions_err,omitempty"`
@@ -99,6 +106,26 @@ type RepoInput struct {
 	// SensitiveRefsOn on with a copy of the name list in the state directory, SensitiveRefsMissing
 	// on without one. On, a run on a node and every run while the list is missing are deferred.
 	SensitiveRefs string `json:"sensitive_refs,omitempty"`
+}
+
+// PRKey names one PR at one head commit: a decision on a PR holds for that head only. In JSON it
+// is the decision object pr:<n>@<head>.
+type PRKey struct {
+	PR   int
+	Head string
+}
+
+// MarshalText is k as its decision object.
+func (k PRKey) MarshalText() ([]byte, error) { return []byte(decision.ObjectPR(k.PR, k.Head)), nil }
+
+// UnmarshalText reads k from its decision object.
+func (k *PRKey) UnmarshalText(b []byte) error {
+	pr, head, ok := decision.ParseObjectPR(string(b))
+	if !ok {
+		return fmt.Errorf("dispatch: PR key %q is not pr:<n>@<head>", b)
+	}
+	k.PR, k.Head = pr, head
+	return nil
 }
 
 // Kind is what an action does.

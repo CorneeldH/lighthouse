@@ -79,7 +79,8 @@ func parkedOnController(pre Pre, it Item) bool {
 // open runs with the stand of their session, the open pusher Vraag whose SHA origin holds
 // (Item.PushedQuestion), the resume markers, the unreadable marker files,
 // whether a node's markers could not be read, the end of the pause, and the closed issues that
-// still carry a status label (label mode).
+// still carry a status label (label mode), and the open PRs no run made (Pre.AutoPRs): a new
+// head or CI state of one is work for merge-auto.
 // Comments are left out: a new comment moves IssueUpdatedAt. Activity and permission prompts
 // are left out too: they change every tick, and Boundaries makes the tick look when their
 // max_wait runs out. Lists are sorted and an empty list hashes like a nil one, so order and
@@ -149,7 +150,8 @@ func Fingerprint(pre Pre) string {
 		Unreadable        []string   `json:"unreadable,omitempty"`
 		MarkersIncomplete bool       `json:"markers_incomplete,omitempty"`
 		Closed            []fpClosed `json:"closed,omitempty"`
-	}{items, runsIn, markers, pre.PauseUntil.UTC(), unreadable, pre.MarkersIncomplete, closed})
+		AutoPRs           []fpPR     `json:"auto_prs,omitempty"`
+	}{items, runsIn, markers, pre.PauseUntil.UTC(), unreadable, pre.MarkersIncomplete, closed, fpPRs(pre.AutoPRs)})
 	if err != nil {
 		// Plain structs of strings, ints, bools and times cannot fail to marshal.
 		panic("dispatch: fingerprint: " + err.Error())
