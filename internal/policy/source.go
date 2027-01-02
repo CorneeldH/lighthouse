@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"path"
+	"path/filepath"
 	"regexp"
 	"strings"
 )
@@ -23,7 +24,7 @@ var refRe = regexp.MustCompile(`^[0-9a-f]{40}$`)
 func ValidRef(ref string) bool { return refRe.MatchString(ref) }
 
 // ParseSource parses "github:owner/repo[/path]", "file:///dir[#path]" or
-// "<url-or-dir>[#path]".
+// "<url-or-absolute-dir>[#path]".
 func ParseSource(s string) (Source, error) {
 	if s == "" {
 		return Source{}, fmt.Errorf("policy source is empty")
@@ -58,11 +59,40 @@ func parseGithub(rest string) (Source, error) {
 
 func parseLocal(s string) (Source, error) {
 	url, p, _ := strings.Cut(s, "#")
-	url = strings.TrimPrefix(url, "file://")
-	if url == "" {
-		return Source{}, fmt.Errorf("no repository")
+	if dir, ok := strings.CutPrefix(url, "file://"); ok {
+		if !filepath.IsAbs(dir) {
+			return Source{}, fmt.Errorf("a file:// source needs an absolute path")
+		}
+		url = dir
+	}
+	if err := checkRepo(url); err != nil {
+		return Source{}, err
 	}
 	return Source{URL: url, Path: p}, nil
+}
+
+// checkRepo accepts a URL ("scheme://..."), an scp-like "host:path" or an absolute local
+// path. It refuses what git would read as an option or a transport helper ("<helper>::"),
+// and a relative path: git resolves that against a directory the caller does not see.
+func checkRepo(url string) error {
+	switch {
+	case url == "":
+		return fmt.Errorf("no repository")
+	case strings.HasPrefix(url, "-"):
+		return fmt.Errorf("repository must not start with '-'")
+	case strings.Contains(url, "::"):
+		return fmt.Errorf("transport helpers (<helper>::) are not supported")
+	case strings.Contains(url, "://"), filepath.IsAbs(url), isSCPLike(url):
+		return nil
+	}
+	return fmt.Errorf("a local repository needs an absolute path")
+}
+
+// isSCPLike reports git's "[user@]host:path" form: a colon before any slash.
+func isSCPLike(url string) bool {
+	colon := strings.Index(url, ":")
+	slash := strings.Index(url, "/")
+	return colon > 0 && (slash < 0 || colon < slash)
 }
 
 // cleanPath normalises p and rejects a path that leaves the repository.

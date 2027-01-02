@@ -12,6 +12,8 @@ func TestParseSource(t *testing.T) {
 		{"/tmp/r#a/b", Source{"/tmp/r", "a/b"}},
 		{"file:///tmp/r", Source{"/tmp/r", ""}},
 		{"/tmp/r#.", Source{"/tmp/r", ""}},
+		{"https://example.com/r.git#a", Source{"https://example.com/r.git", "a"}},
+		{"git@example.com:o/r.git", Source{"git@example.com:o/r.git", ""}},
 	}
 	for _, c := range cases {
 		got, err := ParseSource(c.in)
@@ -19,7 +21,9 @@ func TestParseSource(t *testing.T) {
 			t.Errorf("ParseSource(%q) = %+v, %v; want %+v", c.in, got, err, c.want)
 		}
 	}
-	for _, bad := range []string{"", "github:o", "/tmp/r#../x", "/tmp/r#/abs", "github:o/r/a/../../b"} {
+	for _, bad := range []string{"", "github:o", "/tmp/r#../x", "/tmp/r#/abs", "github:o/r/a/../../b",
+		"--upload-pack=touch x;", "-c", "file://--upload-pack=x", "file://rel/dir",
+		"rel/dir", "./r#a", "../r", "r", "ext::sh -c touch% x"} {
 		if _, err := ParseSource(bad); err == nil {
 			t.Errorf("ParseSource(%q): want error", bad)
 		}
