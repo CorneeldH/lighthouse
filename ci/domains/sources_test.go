@@ -162,6 +162,9 @@ var exemptions = []exemption{
 	// docs/install.md#send-to-a-hub is a pointer printed in the no-hub note of `lighthouse steer`; its
 	// test only checks that the target exists, which goDocs already covers.
 	{exact: []string{"internal/cli/steer.go", "internal/cli/steer_test.go"}, strip: []string{"docs/install.md"}},
+	// docs/install.md is a pointer printed in the "not writable" message of the settings round, never
+	// read from this repo.
+	{exact: []string{"internal/settingspr/writable.go", "internal/settingspr/writable_test.go"}, strip: []string{"docs/install.md"}},
 	// docs/site/data/catalog.json is the catalog the map-review job reviews in the work tree of its
 	// run (a temp repo in tests), never this repo's.
 	{prefix: "internal/scheduled/mapreview/", strip: []string{"docs/"}},
