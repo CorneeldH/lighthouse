@@ -12,6 +12,7 @@ import (
 
 	"github.com/CorneeldH/lighthouse/internal/hostconfig"
 	"github.com/CorneeldH/lighthouse/internal/otelcollector"
+	"github.com/CorneeldH/lighthouse/internal/otelenv"
 	"github.com/CorneeldH/lighthouse/internal/prompt"
 	"github.com/CorneeldH/lighthouse/internal/telemetry/collect"
 )
@@ -131,9 +132,14 @@ const (
 // otelAnswer asks the one question; --yes counts as y. An empty answer (also a closed input)
 // records nothing: only an explicit n or nee is written as a no.
 func otelAnswer(o Options, in *prompt.Reader) answer {
+	return askAnswer(o, in, "Schakel de lokale OTel-collector in (ontvangt de telemetrie op 127.0.0.1 en schrijft alleen wat lighthouse leest)? [y/n, Enter beslist niets] ")
+}
+
+// askAnswer asks question and maps the reply; --yes counts as y.
+func askAnswer(o Options, in *prompt.Reader, question string) answer {
 	reply := "y"
 	if !o.Yes {
-		reply = in.Line(o.Out, "Schakel de lokale OTel-collector in (ontvangt de telemetrie op 127.0.0.1 en schrijft alleen wat lighthouse leest)? [y/n, Enter beslist niets] ")
+		reply = in.Line(o.Out, question)
 	}
 	switch strings.ToLower(reply) {
 	case "y", "yes":
@@ -352,32 +358,48 @@ func showOtelHints(o Options, plan otelPlan) {
 	}
 }
 
-// readUserEnv reads the `env` of <CLAUDE_CONFIG_DIR or ~/.claude>/settings.json. A missing file
-// is no error. Only header names leave this function, never a value.
+// readUserEnv reads the OTLP part of the user env. Only header names leave this function,
+// never a value.
 func readUserEnv() (endpoint, protocol string, headerNames []string, err error) {
+	env, err := readUserSettingsEnv()
+	if err != nil {
+		return "", "", nil, err
+	}
+	endpoint, protocol, headerNames = parseOtelEnv(env)
+	return endpoint, protocol, headerNames, nil
+}
+
+// readUserAttributes is OTEL_RESOURCE_ATTRIBUTES of the user env.
+func readUserAttributes() (string, error) {
+	env, err := readUserSettingsEnv()
+	return env[otelenv.KeyAttributes], err
+}
+
+// readUserSettingsEnv reads the `env` of <CLAUDE_CONFIG_DIR or ~/.claude>/settings.json. A
+// missing file is no error and an empty env.
+func readUserSettingsEnv() (map[string]string, error) {
 	dir := os.Getenv("CLAUDE_CONFIG_DIR")
 	if dir == "" {
-		home, herr := os.UserHomeDir()
-		if herr != nil {
-			return "", "", nil, herr
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return nil, err
 		}
 		dir = filepath.Join(home, ".claude")
 	}
 	data, err := os.ReadFile(filepath.Join(dir, "settings.json"))
 	if errors.Is(err, fs.ErrNotExist) {
-		return "", "", nil, nil
+		return nil, nil
 	}
 	if err != nil {
-		return "", "", nil, err
+		return nil, err
 	}
 	var s struct {
 		Env map[string]string `json:"env"`
 	}
 	if err := json.Unmarshal(data, &s); err != nil {
-		return "", "", nil, fmt.Errorf("settings.json: %w", err)
+		return nil, fmt.Errorf("settings.json: %w", err)
 	}
-	endpoint, protocol, headerNames = parseOtelEnv(s.Env)
-	return endpoint, protocol, headerNames, nil
+	return s.Env, nil
 }
 
 // parseOtelEnv picks the endpoint, the protocol and the header names (the part before the first
