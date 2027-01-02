@@ -32,10 +32,9 @@ repo_only:
 | [packs](packs.md) | 5 packages: internal/complexity, internal/gate, internal/importcheck, internal/importparse, internal/lintcheck |
 | [product](product.md) | 8 packages: cmd/lighthouse, internal/checkjson, internal/cli, internal/direction, internal/prompt, internal/redcause, internal/selfupdate, internal/version |
 | [questions](questions.md) | 2 packages: internal/questionright, internal/questionstat |
-| [server](server.md) | 13 packages: internal/forgecache, internal/hubsync, internal/inbox, internal/inboxact, internal/overview, internal/priorities, internal/prioweight, internal/report, internal/server, internal/steer, internal/store, internal/telemetry/report, internal/web |
+| [server](server.md) | 14 packages: internal/backlogjudge, internal/forgecache, internal/hubsync, internal/inbox, internal/inboxact, internal/overview, internal/priorities, internal/prioweight, internal/report, internal/server, internal/steer, internal/store, internal/telemetry/report, internal/web |
 | [settings](settings.md) | 1 packages: internal/settingspr |
 | [usage](usage.md) | 3 packages: internal/park, internal/usage, internal/usageguard |
-| — | 1 packages: internal/backlogjudge |
 | [packs](packs.md) | 8 packs: core, demo-video, expo, go, node, powershell, python, shell; 8 workflows |
 
 ## This repo only

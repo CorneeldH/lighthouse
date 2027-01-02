@@ -1123,7 +1123,7 @@ beëindigt ook wat een klare claude achterliet, zoals een dev-server (zie [workp
 Naast issue-runs start de tick runs op een vast schema, zonder issue: een *geplande run* (#121). Het
 ontwerp staat in [architecture/dispatcher.md](architecture/dispatcher.md).
 Het run-model, de planner en de afloop zijn er; van de jobs is `map-refresh` er (zie
-[Job `map-refresh`](#job-map-refresh)), `reflect` ook (zie [Job `reflect`](#job-reflect)), `map-planned` ook (zie [Job `map-planned`](#job-map-planned)), `architecture-scan` ook (zie [Job `architecture-scan`](#job-architecture-scan)), `measure-recovery` ook (zie [Job `measure-recovery`](#job-measure-recovery)), `design-metrics` ook (zie [Job `design-metrics`](#job-design-metrics)), `coconut-audit` ook (zie [Job `coconut-audit`](#job-coconut-audit)), `map-review` ook (zie [Job `map-review`](#job-map-review)), `dependabot-repair` ook (zie [Job `dependabot-repair`](#job-dependabot-repair)). Een `[[schedule]]`-blok
+[Job `map-refresh`](#job-map-refresh)), `reflect` ook (zie [Job `reflect`](#job-reflect)), `map-planned` ook (zie [Job `map-planned`](#job-map-planned)), `architecture-scan` ook (zie [Job `architecture-scan`](#job-architecture-scan)), `measure-recovery` ook (zie [Job `measure-recovery`](#job-measure-recovery)), `design-metrics` ook (zie [Job `design-metrics`](#job-design-metrics)), `coconut-audit` ook (zie [Job `coconut-audit`](#job-coconut-audit)), `map-review` ook (zie [Job `map-review`](#job-map-review)), `dependabot-repair` ook (zie [Job `dependabot-repair`](#job-dependabot-repair)), `backlog-suggest` ook (zie [Job `backlog-suggest`](#job-backlog-suggest)). Een `[[schedule]]`-blok
 met een job zonder registratie geeft bij elke gather van de repo
 `lighthouse: <repo> scheduled:<naam>:<slot>: no job <job>`. Dat is een regel, geen fout: de tick
 eindigt met exitcode 0, bewaart zijn tick-state en start niets.
@@ -1806,6 +1806,36 @@ eerste rondes.
 branchregel (`^[A-Za-z0-9._/-]+$`) laat hem toe; er is geen beperking. De start van fix-pr op een
 branch die alleen op origin staat gaat door de werkplek van de run (zie [workplace.md](workplace.md)). Het pad
 van de kennforge-werkplek (`internal/workplace/kennforge/adapter.go`) is niet lokaal getest.
+
+## Job `backlog-suggest`
+
+De job laat per gediende repo het oordeel (`backlogjudge.Run`) de issues van de backlog in de open
+milestones plaatsen en bewaart het resultaat voor het paneel onder de backlogrij van de Milestones-weergave
+van `serve` (#439). Het `[[schedule]]`-blok noemt `job = "backlog-suggest"`; er zijn geen `params`.
+
+```toml
+[[schedule]]
+name = "backlog-suggest"
+job  = "backlog-suggest"
+cron = "0 5 * * *"
+```
+
+Zet het blok pas als de host een binary draait die de job kent: een oudere binary weigert een
+onbekende `job` of slaat de planning over (zie *Geplande runs*). Dit repo zelf heeft het blok niet.
+
+**Zonder werkplek.** Zoals `measure-recovery` en `dependabot-repair` draait de job in het proces van de
+controller (`scheduled.Direct`): geen werkplek, geen branch, geen PR. De poort laat elk slot door; het
+oordeel slaat over wat het niet kan oordelen. De claude van het oordeel komt uit de tick (`env.Judge`).
+
+**Eén oordeel per repo.** Een tabelslot (`backlog_judgment`) laat per repo één oordeel tegelijk lopen, ook
+tussen de tick en de knop *Judge now* van `serve`. Houdt een ander oordeel het slot, dan is de run klaar
+met een regel `backlog-suggest: <repo>: a judgment already runs`, geen fout. Een slot ouder dan tien
+minuten geldt als verlaten. Het laatste geldige oordeel staat in `backlog_suggestions`; een mislukt
+oordeel laat het vorige staan en zet alleen een `last_error`.
+
+**Niets naar de forge.** De job leest issues en milestones en schrijft alleen naar `lighthouse.db`. Wie
+de suggesties wil zien, gebruikt `lighthouse backlog suggestions --repo <repo>` of het paneel; wie ze
+opnieuw wil laten oordelen, `lighthouse backlog judge`. Wat een suggestie doet, beslist een mens.
 
 ## Exitcodes
 
