@@ -118,7 +118,11 @@ func directionPlan(root string, o Options, tmpl map[string][]byte, headings []by
 		}
 		seeds = append(seeds, areaSeeds...)
 	}
-	if err := seedDirectionFiles(o, seeds, render, load); err != nil {
+	open, err := openSectionOf(table, language)
+	if err != nil {
+		return err
+	}
+	if err := seedDirectionFiles(o, seeds, render, load, open); err != nil {
 		return err
 	}
 	if keepAreas {
@@ -210,8 +214,39 @@ func areaFileSeeds(root string, o Options, cfg directionConfig, load func(string
 	return seeds, keepAreas, nil
 }
 
-// seedDirectionFiles plans every seed whose file is missing; an existing file is left as it is.
-func seedDirectionFiles(o Options, seeds []directionSeed, render func(string) ([]byte, error), load func(string) (*planned, error)) error {
+// openSection is the deliberately open heading of the strategy: the one this run names in a
+// notice, and every variant that counts as present.
+type openSection struct {
+	heading  string
+	variants []string
+}
+
+// openSectionOf reads the strategy_open heading of table for language.
+func openSectionOf(table *config.HeadingsTable, language string) (openSection, error) {
+	h, err := table.Heading("strategy_open", language)
+	if err != nil {
+		return openSection{}, err
+	}
+	v, err := table.Variants("strategy_open")
+	if err != nil {
+		return openSection{}, err
+	}
+	return openSection{h, v}, nil
+}
+
+// lacks is whether body has none of the variants as a second-level heading.
+func (s openSection) lacks(body []byte) bool {
+	for _, l := range strings.Split(string(body), "\n") {
+		if t, ok := strings.CutPrefix(strings.TrimRight(l, " \t\r"), "## "); ok && slices.Contains(s.variants, strings.TrimSpace(t)) {
+			return false
+		}
+	}
+	return true
+}
+
+// seedDirectionFiles plans every seed whose file is missing; an existing file is left as it is,
+// and an existing strategy without the deliberately open section is named on stderr.
+func seedDirectionFiles(o Options, seeds []directionSeed, render func(string) ([]byte, error), load func(string) (*planned, error), open openSection) error {
 	present := 0
 	for _, s := range seeds {
 		body, err := render(s.template)
@@ -224,6 +259,9 @@ func seedDirectionFiles(o Options, seeds []directionSeed, render func(string) ([
 		}
 		if p.existed {
 			present++
+			if s.template == "strategy.md" && open.lacks(p.old) {
+				_, _ = fmt.Fprintf(o.Err, "direction: %s lacks ## %s; see docs/richting.md\n", s.rel, open.heading)
+			}
 			continue
 		}
 		p.new, p.mode = body, 0o644

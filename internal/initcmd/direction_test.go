@@ -305,3 +305,44 @@ func TestUpgradeNoChangesIsQuiet(t *testing.T) {
 		t.Errorf("stderr has %d direction lines:\n%s", n, r.err)
 	}
 }
+
+const strategyOpenNotice = "direction: docs/developer/strategie.md lacks ## Bewust open; see docs/richting.md"
+
+// Classification: behaviour test of the init --upgrade notice for a strategy written before the
+// deliberately open section existed; the file stays as it is.
+func TestUpgradeNoticeForStrategyWithoutOpenSection(t *testing.T) {
+	root := newRepo(t)
+	write(t, root, "lighthouse.toml", configWithTaxonomy("nl"))
+	write(t, root, taxRel, taxonomy)
+	dp := withPacks(directionPacks(t))
+	mustRun(t, root, all(dp, yes, withDirection))
+	const old = "## Diagnose\n\ntekst\n"
+	write(t, root, strategyRel, old)
+	r := mustRun(t, root, all(dp, yes, upgrade))
+	if !strings.Contains(r.err, strategyOpenNotice+"\n") {
+		t.Errorf("stderr lacks the notice:\n%s", r.err)
+	}
+	if strings.Count(r.err, "lacks ##") != 1 {
+		t.Errorf("want the notice once:\n%s", r.err)
+	}
+	if got := read(t, root, strategyRel); got != old {
+		t.Errorf("strategy changed: %q", got)
+	}
+}
+
+// Classification: behaviour test that a strategy with the section, in any language variant, gets
+// no notice.
+func TestUpgradeNoNoticeForStrategyWithOpenSection(t *testing.T) {
+	for _, body := range []string{"## Bewust open\n\n", "## Deliberately open\n\n"} {
+		root := newRepo(t)
+		write(t, root, "lighthouse.toml", configWithTaxonomy("nl"))
+		write(t, root, taxRel, taxonomy)
+		dp := withPacks(directionPacks(t))
+		mustRun(t, root, all(dp, yes, withDirection))
+		write(t, root, strategyRel, "## Diagnose\n\n"+body)
+		r := mustRun(t, root, all(dp, yes, upgrade))
+		if strings.Contains(r.err, "lacks ##") {
+			t.Errorf("notice for a strategy with %q:\n%s", body, r.err)
+		}
+	}
+}
