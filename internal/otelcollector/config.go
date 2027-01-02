@@ -63,7 +63,7 @@ var allowedAttributes = []string{
 
 // allowedResourceAttributes are the resource attributes the ingest reads.
 var allowedResourceAttributes = []string{
-	"service.name", "service.version", "lighthouse.chain_part", "lighthouse.repo", "lighthouse.issue", "lighthouse.run_id",
+	"service.name", "service.version", "lighthouse.chain_part", "lighthouse.repo", "lighthouse.issue", "lighthouse.run_id", "lighthouse.lane",
 }
 
 // Forward describes where a copy of the untouched telemetry goes.
