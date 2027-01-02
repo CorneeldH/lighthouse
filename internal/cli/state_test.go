@@ -305,7 +305,8 @@ func TestDBRunStateDoesNotCreateAMissingDatabase(t *testing.T) {
 }
 
 // `state restore` puts back the needs_action a block saved, once the block is gone, and closes
-// the marker; without an open marker it does nothing and writes nothing.
+// the marker; without an open marker it does nothing and writes nothing. A block label that stands
+// does not hold the conversion back: needs_action stands next to it and the block label stays.
 func TestStateRestore(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -317,7 +318,8 @@ func TestStateRestore(t *testing.T) {
 		{"open marker, block gone", []string{"2-area:x"}, true, "restore: #7 needs_action terug\n",
 			[]string{"POST /repos/Owner/repo/issues/7/labels", "POST /repos/Owner/repo/issues/7/comments"}},
 		{"no marker", nil, false, "restore: #7 niets te doen\n", nil},
-		{"block still there", []string{"3-blocked-external"}, true, "restore: #7 niets te doen\n", nil},
+		{"block still there", []string{"3-blocked-external"}, true, "restore: #7 needs_action terug\n",
+			[]string{"POST /repos/Owner/repo/issues/7/labels", "POST /repos/Owner/repo/issues/7/comments"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			stateToml(t, stateLabels+"blocked_external = \"3-blocked-external\"\n", true)
