@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -54,9 +55,16 @@ func AppendRun(root string, e RunEntry) error {
 	return AppendRunFile(path, e)
 }
 
+// maxRunLog bounds a run logbook that nothing folds, on a machine without a tick or collect.
+const maxRunLog = 16 << 20
+
 // AppendRunFile writes one run line to the file at path, creating its directory (0o700) and the
-// file. An empty ID is filled with 16 random hex characters. Any failure is returned.
+// file. An empty ID is filled with 16 random hex characters. Any failure is returned; a file of
+// maxRunLog bytes or more is one, and gets no line.
 func AppendRunFile(path string, e RunEntry) error {
+	if info, err := os.Stat(path); err == nil && info.Size() >= maxRunLog {
+		return fmt.Errorf("%s: full (%d bytes), no run recorded until it is folded", path, info.Size())
+	}
 	if e.ID == "" {
 		var id [8]byte
 		if _, err := rand.Read(id[:]); err != nil {

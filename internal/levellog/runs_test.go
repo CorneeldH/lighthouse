@@ -128,6 +128,35 @@ func TestAppendRunUsesSeparateFileFromCatchLog(t *testing.T) {
 	}
 }
 
+// Fails when the run logbook grows without a bound where nothing folds it, or when it is closed
+// before the bound.
+func TestAppendRunFileStopsAtSixteenMegabytes(t *testing.T) {
+	const bound = 16 * 1024 * 1024
+	for _, tc := range []struct {
+		name string
+		size int64
+		full bool
+	}{{"one byte below", bound - 1, false}, {"at the bound", bound, true}, {"above", bound + 1, true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), RunsFileName)
+			if err := os.WriteFile(path, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Truncate(path, tc.size); err != nil {
+				t.Fatal(err)
+			}
+			err := AppendRunFile(path, RunEntry{Gate: testGate, Outcome: OutcomePassed})
+			info, serr := os.Stat(path)
+			if serr != nil {
+				t.Fatal(serr)
+			}
+			if wrote := info.Size() != tc.size; (err != nil) != tc.full || wrote == tc.full {
+				t.Errorf("err = %v, size %d to %d; want full = %v", err, tc.size, info.Size(), tc.full)
+			}
+		})
+	}
+}
+
 // Fails when a write or repository error is swallowed.
 func TestAppendRunErrorIsReturnedNotPanicked(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "file")
