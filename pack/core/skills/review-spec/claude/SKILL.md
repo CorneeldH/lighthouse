@@ -261,7 +261,7 @@ the retry from the table there runs Codex alone. Do it yourself, as a Bash call 
 `run_in_background: true` and `dangerouslyDisableSandbox: true`, on one line, with the `<direction context>` as `--context` (leave it out when there is none):
 
 ```bash
-lighthouse review-run --kind spec <spec> 1 <ATTEMPT>/round-1.json none [max] [--context <direction context>] > <ATTEMPT>/round-1.retry.log 2>&1; echo "exit=$?"
+lighthouse review-run --kind spec --issue <issue> <spec> 1 <ATTEMPT>/round-1.json none [max] [--context <direction context>] > <ATTEMPT>/round-1.retry.log 2>&1; echo "exit=$?"
 ```
 
 Read only the exit code, never `round-1.retry.log`. On success make the `ID` table with the jq
@@ -341,9 +341,11 @@ Only this differs here:
   `<direction context>` as `--context`:
 
   ```bash
-  lighthouse review-run --kind spec <spec> 1 <ATTEMPT>/round-1.codex.json \
+  lighthouse review-run --kind spec --issue <issue> <spec> 1 <ATTEMPT>/round-1.codex.json \
     none [max] [--context <direction context>] > <ATTEMPT>/round-1.codex.log 2>&1; echo "exit=$?"
   ```
+
+  `<issue>` is the issue number of the review run; without an issue, leave `--issue <issue>` out.
 
   `[max]` is the level slot: leave it out, or write `max` if you want it. Then the record in
   step 5 gets `--level max`. A limit is in

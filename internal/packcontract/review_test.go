@@ -142,8 +142,8 @@ func TestReviewExit6FallsBackInClaudeAndStopsInAgents(t *testing.T) {
 func TestReviewRetryIsInlineCodex(t *testing.T) {
 	cliFlags(t, []string{"review-run"}, "kind", "context")
 	commands := map[string]string{
-		"review-spec": `lighthouse review-run --kind spec <spec> 1 <ATTEMPT>/round-1.json none [max] [--context <direction context>] > <ATTEMPT>/round-1.retry.log 2>&1; echo "exit=$?"`,
-		"review-plan": `lighthouse review-run --kind plan <plan> 1 <ATTEMPT>/round-1.json none [max] --context <spec path> [--context <spec path 2>] [--context <direction context>] > <ATTEMPT>/round-1.retry.log 2>&1; echo "exit=$?"`,
+		"review-spec": `lighthouse review-run --kind spec --issue <issue> <spec> 1 <ATTEMPT>/round-1.json none [max] [--context <direction context>] > <ATTEMPT>/round-1.retry.log 2>&1; echo "exit=$?"`,
+		"review-plan": `lighthouse review-run --kind plan --issue <issue> <plan> 1 <ATTEMPT>/round-1.json none [max] --context <spec path> [--context <spec path 2>] [--context <direction context>] > <ATTEMPT>/round-1.retry.log 2>&1; echo "exit=$?"`,
 	}
 	const phrase = "run the retry from step 5 once"
 	for name, command := range commands {

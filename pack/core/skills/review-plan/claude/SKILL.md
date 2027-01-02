@@ -216,8 +216,10 @@ stays on one line, and the runner is called in exactly this form, `lighthouse re
 rule `Bash(lighthouse review-run:*)` in `.claude/settings.json` (from `lighthouse init`) matches on that prefix:
 
 ```bash
-lighthouse review-run --kind plan <plan> 1 <ATTEMPT>/round-1.json none [max] --context <spec path> [--context <spec path 2>] [--context <direction context>] > <ATTEMPT>/round-1.retry.log 2>&1; echo "exit=$?"
+lighthouse review-run --kind plan --issue <issue> <plan> 1 <ATTEMPT>/round-1.json none [max] --context <spec path> [--context <spec path 2>] [--context <direction context>] > <ATTEMPT>/round-1.retry.log 2>&1; echo "exit=$?"
 ```
+
+`<issue>` is the issue number of the review run; without an issue, leave `--issue <issue>` out.
 
 `[max]` is the level slot: leave it out, or write `max` if you want it. The `--context` paths are
 the spec(s) from step 4, then the `<direction context>`. Read only the exit code, never `round-1.retry.log`. On success make the
@@ -294,7 +296,7 @@ round is by assignment, not a failure. Change no model or harness by yourself.
    `dangerouslyDisableSandbox: true`:
 
    ```bash
-   lighthouse review-run --kind plan <plan> 1 <ATTEMPT>/round-1.codex.json \
+   lighthouse review-run --kind plan --issue <issue> <plan> 1 <ATTEMPT>/round-1.codex.json \
      none [max] --context <spec path> [--context <spec path 2>] [--context <direction context>] > <ATTEMPT>/round-1.codex.log 2>&1; echo "exit=$?"
    ```
 
