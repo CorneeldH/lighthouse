@@ -312,7 +312,14 @@ text = ["what", "why"]
   [[map.cover]]
   kind = "area"
   each = "docs/architecture/*.md"
-  except = ["docs/architecture/README.md"]
+  except = [
+    "docs/architecture/README.md",
+    "docs/architecture/dispatcher-board.md",
+    "docs/architecture/dispatcher-decisions.md",
+    "docs/architecture/dispatcher-lanes.md",
+    "docs/architecture/server-telemetry.md",
+    "docs/architecture/product-release.md",
+  ]
   id = "area:{name}"
 
   [[map.derive]]
