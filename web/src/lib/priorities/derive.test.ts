@@ -484,7 +484,7 @@ describe('milestoneRows blocks', () => {
       true,
       true,
     ])
-    expect(row.blocks[0]).toMatchObject({
+    expect(row.blocks[0]).toEqual({
       nr: 20,
       repo: R,
       title: 'c20',
@@ -496,6 +496,7 @@ describe('milestoneRows blocks', () => {
       controller: false,
       waits: null,
       dated: false,
+      doc: { repo: R, number: 20, title: 'c20', milestone: 'M1', labels: [] },
     })
   })
 

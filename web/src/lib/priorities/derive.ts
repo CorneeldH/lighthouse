@@ -1,4 +1,4 @@
-import type { Issue, MilestoneRef, Repo, Run, Wait, Waiting } from '../../api/lighthouse'
+import type { ClosedIssue, Issue, MilestoneRef, Repo, Run, Wait, Waiting } from '../../api/lighthouse'
 import { parseRank } from './rank'
 import { hasQuery, isNumberHit, matchesSearch } from '../searchMatch'
 import type { SearchDoc, SearchQuery } from '../searchMatch'
@@ -567,6 +567,7 @@ export const docOfNode = (n: GNode): SearchDoc => ({
   labels: n.label_names,
 })
 
+// Exported for the tests.
 export const toBlock = (n: GNode): Block => ({
   nr: n.number,
   repo: n.repo,
@@ -582,7 +583,12 @@ export const toBlock = (n: GNode): Block => ({
   doc: docOfNode(n),
 })
 
-// Blocks of the closed issues of a milestone, by number.
+// The search document of a closed issue: found on number, title and milestone, not on labels.
+function docOfClosed(c: ClosedIssue, m: RepoMilestone, repoSlug: string): SearchDoc {
+  return { repo: repoSlug, number: c.number, title: c.title, milestone: m.title, labels: [] }
+}
+
+// Blocks of the closed issues of a milestone, by number. Exported for the tests.
 export function doneBlocksOf(m: RepoMilestone, repoSlug: string): Block[] {
   return [...(m.closed ?? [])]
     .sort((a, b) => a.number - b.number)
@@ -598,8 +604,7 @@ export function doneBlocksOf(m: RepoMilestone, repoSlug: string): Block[] {
       controller: false,
       waits: null,
       dated: false,
-      // Closed issues are found on number, title and milestone, not on labels.
-      doc: { repo: repoSlug, number: c.number, title: c.title, milestone: m.title, labels: [] },
+      doc: docOfClosed(c, m, repoSlug),
     }))
 }
 
@@ -831,6 +836,39 @@ function statusTier(card: StatusCard, issue: Issue | undefined): number {
   }
 }
 
+// The cards of the closed issues of a milestone that match the search.
+function closedCards(repoSlug: string, m: RepoMilestone, q: SearchQuery): StatusCard[] {
+  return (m.closed ?? [])
+    .filter((c) => matchesSearch(q, docOfClosed(c, m, repoSlug)))
+    .map((c) => ({
+      key: keyOf(repoSlug, c.number),
+      repo: repoSlug,
+      number: c.number,
+      title: c.title,
+      url: c.url,
+      // The API lists only open milestones, hence state 'open'.
+      milestone: { number: m.number, title: m.title, state: 'open', url: m.url },
+      runner: null,
+      state: 'done',
+      wait: 'none',
+      waits: null,
+      dated: false,
+      waitForm: null,
+      blocked: false,
+      blockedIssue: false,
+      blockedExternal: false,
+      controller: false,
+    }))
+}
+
+// Stable partition: the cards that are a number hit first, the rest keeps its order.
+function numberHitsFirst(cards: StatusCard[], q: SearchQuery): StatusCard[] {
+  if (!hasQuery(q)) return cards
+  const hit = (c: StatusCard) =>
+    isNumberHit(q, { repo: c.repo, number: c.number, title: c.title, milestone: null, labels: [] })
+  return [...cards.filter(hit), ...cards.filter((c) => !hit(c))]
+}
+
 // filter: null = everything on; otherwise keys of milestoneKey() and MILESTONE_FILTER_BACKLOG.
 // waits: null = every kind on; otherwise the kinds of WaitKind to show (a done card waits on none).
 export function statusBoard(
@@ -880,29 +918,7 @@ export function statusBoard(
   for (const repo of repos) {
     for (const m of repo.milestones ?? []) {
       if (!keep(milestoneKey(repo.slug, m.number)) || !keepWait('none')) continue
-      for (const c of m.closed ?? []) {
-        const doc = { repo: repo.slug, number: c.number, title: c.title, milestone: m.title, labels: [] }
-        if (!matchesSearch(q, doc)) continue
-        done.push({
-          key: keyOf(repo.slug, c.number),
-          repo: repo.slug,
-          number: c.number,
-          title: c.title,
-          url: c.url,
-          // The API lists only open milestones, hence state 'open'.
-          milestone: { number: m.number, title: m.title, state: 'open', url: m.url },
-          runner: null,
-          state: 'done',
-          wait: 'none',
-          waits: null,
-          dated: false,
-          waitForm: null,
-          blocked: false,
-          blockedIssue: false,
-          blockedExternal: false,
-          controller: false,
-        })
-      }
+      done.push(...closedCards(repo.slug, m, q))
     }
   }
 
@@ -921,20 +937,17 @@ export function statusBoard(
       )
       open += cards.length
     }
-    if (hasQuery(q)) {
-      // Stable partition: number hits first, the rest keeps its order.
-      const hit = (c: StatusCard) =>
-        isNumberHit(q, { repo: c.repo, number: c.number, title: c.title, milestone: null, labels: [] })
-      cards.splice(0, cards.length, ...cards.filter(hit), ...cards.filter((c) => !hit(c)))
-    }
-    return { state, cards }
+    return { state, cards: numberHitsFirst(cards, q) }
   })
   return { columns: out, open }
 }
 
 export type SearchView = 'deps' | 'milestones' | 'status'
 
-// found of total over the docs a view shows (the caller supplies them); no term finds all.
+// found of total over the docs a view shows; no term finds all. `view` only names the caller: the
+// caller picks the docs, and the counting rule per view is its own. Status: the docs of the open
+// cards only. Milestones: every block in view, open and closed, plus the Backlog. Deps: ready and
+// stuck.
 export function searchTotals(
   _view: SearchView,
   docs: SearchDoc[],
@@ -943,8 +956,9 @@ export function searchTotals(
   return { found: docs.filter((d) => matchesSearch(q, d)).length, total: docs.length }
 }
 
-// True when some item in view (open or closed) matches; the condition of the empty state.
-// Without a term everything matches, so the empty state never shows.
+// True when some item in view matches; the condition of the empty state. The caller picks the docs,
+// for every view open and closed ones (on Status too, unlike searchTotals). Without a term
+// everything matches, so the empty state never shows.
 export function hasVisibleMatch(_view: SearchView, docs: SearchDoc[], q: SearchQuery): boolean {
   return !hasQuery(q) || docs.some((d) => matchesSearch(q, d))
 }
