@@ -193,6 +193,9 @@ var exemptions = []exemption{
 	// changelog.d/ is the fragment prefix the coconut audit matches against the file names of a merged
 	// PR on the forge; it reads no file there.
 	{prefix: "internal/coconut/", strip: []string{"changelog.d"}},
+	// changelog.d/ is the fragment prefix that the Recovered validation leaves out when it relates
+	// commits by their file names; docs/x.md is a file name in its test data. No file is read.
+	{exact: []string{"internal/telemetry/validation/evidence.go", "internal/telemetry/validation/evidence_test.go"}, strip: []string{"docs/", "changelog.d"}},
 }
 
 // withoutExemptions blanks the text that a Go file may name although classify keeps the path out

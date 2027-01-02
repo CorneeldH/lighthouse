@@ -222,7 +222,7 @@ Meet eerst het herstel, daarna de drie stappen:
 lighthouse measure-recovery --repo-dir <pad> --days 90 >/dev/null
 ```
 
-De uitvoer gaat weg omdat `measure-recovery` per PR afdrukt of de heuristiek haar `recovered` noemt; wie dat leest, beoordeelt niet meer blind. Fouten komen op stderr en blijven zichtbaar. Open om dezelfde reden de trajecten van deze repo's op het Telemetry-tabblad niet zolang het labelen niet klaar is.
+De uitvoer gaat weg omdat `measure-recovery` per PR afdrukt of de heuristiek haar `recovered` noemt; wie dat leest, beoordeelt niet meer blind. Alleen fatale fouten, die de opdracht stoppen, komen op stderr en blijven zichtbaar; meldingen over een afzonderlijke PR of issue gaan mee weg. Open om dezelfde reden de trajecten van deze repo's op het Telemetry-tabblad niet zolang het labelen niet klaar is.
 
 1. `lighthouse telemetry recovery sample --repo-dir <pad>` trekt de steekproef en drukt alleen aantallen af (`--per-class`, standaard 15; `--seed`, standaard 829).
 2. `lighthouse telemetry recovery label --repo-dir <pad>` vraagt per PR zonder label een label; gelabelde PR's slaat het over. Het werkt alleen in een terminal. Het toont wat er in het venster gebeurde, niet wat de heuristiek vond: van de commits alleen die een bestand met de merge delen, met die bestandsnamen. De andere commits, ook die alleen een map delen, toont `m`. Bestanden onder `changelog.d/` tellen daarbij niet mee, want elke PR voegt er een toe. Elk antwoord wordt direct bewaard en herhaald als `PR #<n>: <label>`; een volgende run gaat verder waar deze stopte. Kan het bewijs van een PR niet gelezen worden, dan meldt het de fout en gaat het door met de volgende.
