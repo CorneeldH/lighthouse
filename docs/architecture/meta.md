@@ -104,9 +104,7 @@ SHA. A manual merge by a person bypasses it.
 - **CI per domain.** `ci/domains` sorts the changed paths of a PR into the domains web,
   pack-python and go; `.github/workflows/ci.yml` starts only the jobs of the touched domains. `web/package.json` also starts go, so a bump of a pin shared with the ESLint measurement set is red until `internal/complexity/eslint/measure/` follows (`internal/complexity/nodeinstall_test.go:TestMeasureSetPinsMatchWeb`).
 - **Changelog and release notes.** Every PR adds a fragment to `changelog.d/`; `ci/changelog`
-  checks that, assembles the notes and drives the release train. The type `security` is the first,
-  releasable group; a same-repo Dependabot PR that closes an advisory (`lighthouse vuln-scan fixed`)
-  needs such a fragment (`ci/changelog check --require-type`).
+  checks that, assembles the notes and drives the release train; `security` is the first, releasable type and a Dependabot PR that closes an advisory (`vuln-scan fixed`) needs it.
 - **Literal lists.** `ci/literal-grep.sh` refuses a literal from `ci/literal-denylist.txt`
   (such as the owner name) in `pack/`; `ci/literal-allowlist.txt` lets through one exact line
   per entry, `<path>:<line text>`. A pack skill that links an absolute docs URL, such as the
