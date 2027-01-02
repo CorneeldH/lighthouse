@@ -140,7 +140,7 @@ SHA. A manual merge by a person bypasses it.
 
 - Every changed path lands in its CI domain, and no Go code reads a path that the go domain
   leaves out, `ci/domains/domains_test.go:TestClassify` and
-  `ci/domains/sources_test.go:TestGoSourcesDoNotReadNotGoPaths`.
+  `ci/domains/sources_test.go:TestGoSourcesDoNotReadNotGoPaths` (a `docs/` path in a fixture for a temp repo, as in the tests of `internal/backlogjudge`, is an exemption there).
 - No Go test reads `tests/` or a root `.md` file, also when the path is built in parts,
   `ci/domains/sources_test.go:TestGoSourcesDoNotReadTestsOrRootMD`. A doc-only change under
   `docs/architecture/` still starts the go job, because the check runs there (`goDocPrefixes` in
