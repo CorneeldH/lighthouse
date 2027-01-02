@@ -140,7 +140,7 @@ func writeSample(b *strings.Builder, p coconut.Part) {
 	if len(p.Candidates) == 0 {
 		return
 	}
-	b.WriteString("\nDe steekproef markeerde deze PR's als alleen vorm of rood:\n\n")
+	b.WriteString("\nDe steekproef markeerde deze PR's als alleen vorm:\n\n")
 	for _, c := range p.Candidates {
 		fmt.Fprintf(b, "- #%d: %s\n%s\n", c.PR, c.Reason, candidateLine(sectionKey(p.Name, c.PR)))
 	}

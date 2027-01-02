@@ -106,7 +106,7 @@ func recordRuns(t *testing.T, root string, red ...bool) {
 	}
 	defer func() { _ = s.Close() }()
 	for _, r := range red {
-		if err := s.RecordGateRun(context.Background(), coconut.RepoKey(root), "post", r, time.Now()); err != nil {
+		if err := s.RecordGateRun(context.Background(), coconut.RepoKey(context.Background(), root), "post", r, time.Now()); err != nil {
 			t.Fatal(err)
 		}
 	}

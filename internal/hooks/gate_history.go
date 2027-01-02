@@ -33,7 +33,7 @@ func newGateRecorder(dbPath string) commitgate.RunRecorder {
 			return
 		}
 		defer func() { _ = s.Close() }()
-		if key := coconut.RepoKey(root); key != "" {
+		if key := coconut.RepoKey(ctx, root); key != "" {
 			_ = s.RecordGateRun(ctx, key, mode, red, time.Now())
 		}
 	}

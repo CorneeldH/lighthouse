@@ -56,8 +56,10 @@ func sectionSamples(opts Options, root string, installed, now time.Time) map[str
 	ctx := contextOf(opts)
 	since := opts.Since
 	if since.IsZero() {
-		since = installed // a search from the zero time fails above 1000 results
+		since = installed
 	}
+	// Only a quarter back: a search over a longer period fails above 1000 results.
+	since = latest(since, now.AddDate(0, 0, -sampleWindowDays))
 	prs, err := opts.Forge.MergedPRs(ctx, since, now)
 	switch {
 	case errors.Is(err, forge.ErrReportUnsupported):
@@ -92,6 +94,18 @@ func historySince(since time.Time, installed string) time.Time {
 		return parseTime(installed)
 	}
 	return since
+}
+
+// sampleWindowDays is how far back the section sample reads merged PRs: one quarter, the period
+// of the scheduled job. The gate-history read is not bounded by it.
+const sampleWindowDays = 92
+
+// latest is the later of a and b.
+func latest(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
 }
 
 // newJudge is the judge of a run; tests replace it.

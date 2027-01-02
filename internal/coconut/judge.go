@@ -177,11 +177,11 @@ func pickSample(ctx context.Context, kind SectionKind, prs []forge.PRSummary, re
 		unsupported = unsupported || errors.Is(err, forge.ErrReportUnsupported)
 		return frs, err
 	}
-	eligible, fragments, skipped := WithFragments(ctx, prs, guarded)
+	eligible, fragments, skipped := WithFragments(ctx, prs, SampleMax, guarded)
 	if unsupported {
 		return nil, nil, 0, reasonNotOnForge
 	}
-	return PickSample(eligible, SampleMax), fragments, skipped, ""
+	return eligible, fragments, skipped, ""
 }
 
 // judgeSample has j judge each PR of sample; a PR it cannot judge is skipped and counted.

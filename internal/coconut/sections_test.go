@@ -156,9 +156,32 @@ func TestWithFragments(t *testing.T) {
 		}
 		return nil, fmt.Errorf("unreadable")
 	}
-	eligible, frags, skipped := coconut.WithFragments(context.Background(), []forge.PRSummary{{Number: 1}, {Number: 2}, {Number: 3}}, read)
+	eligible, frags, skipped := coconut.WithFragments(context.Background(), []forge.PRSummary{{Number: 1}, {Number: 2}, {Number: 3}}, coconut.SampleMax, read)
 	if len(eligible) != 1 || eligible[0].Number != 1 || skipped != 1 || len(frags[1]) != 1 {
 		t.Errorf("eligible = %v, skipped = %d, want PR 1 and 1 skipped (PR 2 has none, PR 3 unreadable)", numbers(eligible), skipped)
+	}
+}
+
+// At risk: one forge call per merged PR of the period (hundreds) before the sample is picked.
+func TestWithFragmentsReadsOnlyUntilTheSampleIsFull(t *testing.T) {
+	var prs []forge.PRSummary
+	for i := 1; i <= 200; i++ {
+		prs = append(prs, forge.PRSummary{Number: i, MergedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Add(time.Duration(i) * time.Hour)})
+	}
+	var reads []int
+	read := func(_ context.Context, pr int) ([]string, error) {
+		reads = append(reads, pr)
+		if pr == 199 {
+			return nil, fmt.Errorf("unreadable")
+		}
+		return []string{"text"}, nil
+	}
+	eligible, _, skipped := coconut.WithFragments(context.Background(), prs, coconut.SampleMax, read)
+	if len(eligible) != coconut.SampleMax || skipped != 1 || len(reads) != coconut.SampleMax+1 {
+		t.Fatalf("eligible %v, skipped %d, reads %d; want %d eligible, 1 skipped, %d reads", numbers(eligible), skipped, len(reads), coconut.SampleMax, coconut.SampleMax+1)
+	}
+	if reads[0] != 200 {
+		t.Errorf("first read = PR %d, want the newest merge (200)", reads[0])
 	}
 }
 

@@ -239,8 +239,8 @@ func wantAllUnmeasured(t *testing.T, parts []coconut.Part, reason string) {
 	}
 }
 
-// noCodexPath is a path setup that puts a failing fake codex on PATH.
-func noCodexPath(t *testing.T, script string) func() {
+// failingCodex is a path setup that puts a fake codex running script (a failing one) on PATH.
+func failingCodex(t *testing.T, script string) func() {
 	return func() { fakeCodex(t, script) }
 }
 
@@ -254,12 +254,27 @@ func TestBuildSectionsNoCodex(t *testing.T) {
 
 func TestBuildSectionsForgeUnsupported(t *testing.T) {
 	f := &stubForge{err: forge.ErrReportUnsupported}
-	wantAllUnmeasured(t, buildSections(t, coconut.Options{Forge: f}, noCodexPath(t, "exit 1\n")), "not supported on this forge")
+	wantAllUnmeasured(t, buildSections(t, coconut.Options{Forge: f}, failingCodex(t, "exit 1\n")), "not supported on this forge")
 }
 
 func TestBuildSectionsForgeError(t *testing.T) {
 	f := &stubForge{err: errors.New("boom")}
-	wantAllUnmeasured(t, buildSections(t, coconut.Options{Forge: f}, noCodexPath(t, "exit 1\n")), "boom")
+	wantAllUnmeasured(t, buildSections(t, coconut.Options{Forge: f}, failingCodex(t, "exit 1\n")), "boom")
+}
+
+// At risk: a search from the install that grows past 1000 results and fails for good.
+func TestBuildSectionsWindowIsAQuarter(t *testing.T) {
+	base := machine(t)
+	root := installedRepo(t, filepath.Join(base, "repo"))
+	fakeCodex(t, "exit 1\n")
+	sf := &stubForge{}
+	now := installedAt.AddDate(0, 0, 400)
+	if _, err := coconut.Build(root, coconut.Options{TranscriptDir: t.TempDir(), Forge: sf}, now); err != nil {
+		t.Fatal(err)
+	}
+	if want := now.AddDate(0, 0, -92); !sf.got[0].Equal(want) {
+		t.Errorf("MergedPRs since = %v, want %v (92 days back)", sf.got[0], want)
+	}
 }
 
 func TestBuildSectionsSinceIsInstallTime(t *testing.T) {
@@ -283,7 +298,7 @@ func historyRepo(t *testing.T) (root, key string) {
 	base := machine(t)
 	root = installedRepo(t, filepath.Join(base, "repo"))
 	git(t, "-C", root, "remote", "add", "origin", "git@github.com:Acme/widgets.git")
-	return root, coconut.RepoKey(root)
+	return root, coconut.RepoKey(context.Background(), root)
 }
 
 func writeRuns(t *testing.T, key string, runs ...gateRun) {
@@ -349,9 +364,8 @@ func TestBuildNoDatabaseIsAReason(t *testing.T) {
 
 // Class: io/database. At risk: a database without rows reading as a measured zero.
 func TestBuildEmptyHistoryIsAReason(t *testing.T) {
-	root, key := historyRepo(t)
+	root, _ := historyRepo(t)
 	writeRuns(t, "github.com/other/repo", gateRun{true, installedAt.AddDate(0, 0, 10)})
-	_ = key
 	p := testsPart(t, build(t, root, coconut.Options{TranscriptDir: t.TempDir()}))
 	if !strings.Contains(p.Ran.Unmeasured, "no gate runs recorded yet") {
 		t.Errorf("ran = %+v, want the no-runs reason", p.Ran)
@@ -375,8 +389,9 @@ func TestBuildUnreadableDatabaseDoesNotFail(t *testing.T) {
 				t.Fatal(err)
 			}
 			p := testsPart(t, build(t, root, coconut.Options{TranscriptDir: t.TempDir()}))
-			if !strings.Contains(p.Ran.Unmeasured, "gate history not readable") {
-				t.Errorf("ran = %+v, want not readable", p.Ran)
+			want := map[string]string{"empty": "gate history database is not migrated yet", "garbage": "gate history not readable"}[name]
+			if !strings.Contains(p.Ran.Unmeasured, want) {
+				t.Errorf("ran = %+v, want %q", p.Ran, want)
 			}
 		})
 	}

@@ -38,7 +38,7 @@ func gateCounts(t *testing.T, dbPath, root string) (runs, red int) {
 		t.Fatal(err)
 	}
 	defer func() { _ = s.Close() }()
-	runs, red, err = s.GateRunCounts(context.Background(), coconut.RepoKey(root), time.Time{})
+	runs, red, err = s.GateRunCounts(context.Background(), coconut.RepoKey(context.Background(), root), time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}

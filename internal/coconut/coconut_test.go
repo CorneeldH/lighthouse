@@ -229,7 +229,7 @@ func TestAssessFixedPartsAndOrder(t *testing.T) {
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("parts = %v, want %v", got, want)
 	}
-	for _, name := range []string{"evidence", "no-issue", "changelog-fragment", "tests"} {
+	for _, name := range []string{evidenceName, "no-issue", "changelog-fragment", "tests"} {
 		p := part(t, r, name)
 		if got := unmeasured(t, p.Cost); !strings.Contains(got, "no tokens per part") {
 			t.Errorf("%s cost = %q, want the no-tokens reason", name, got)
@@ -244,10 +244,10 @@ func TestAssessSectionMeasured(t *testing.T) {
 	in := coconut.Inputs{
 		Level: level(40, nil, levelreport.Component{Name: "worktree-check", Stand: levels.StandOn}),
 		Sections: map[string]coconut.SectionSample{
-			"evidence": {Judged: 5, FormOnly: []coconut.Candidate{{PR: 7, Reason: "tautology"}}},
+			evidenceName: {Judged: 5, FormOnly: []coconut.Candidate{{PR: 7, Reason: "tautology"}}},
 		},
 	}
-	p := part(t, coconut.Assess(in, time.Time{}, now), "evidence")
+	p := part(t, coconut.Assess(in, time.Time{}, now), evidenceName)
 	if got := value(t, p.Ran); got != 5 {
 		t.Errorf("ran = %d, want 5", got)
 	}
@@ -351,14 +351,26 @@ func TestAssessTestsNoRuns(t *testing.T) {
 	}
 }
 
+// Class: pure logic. At risk: a producer that leaves Judged 0 with no reason reading as a measured zero.
+func TestAssessSectionNothingJudgedIsUnmeasured(t *testing.T) {
+	in := coconut.Inputs{
+		Level:    level(40, nil, levelreport.Component{Name: "worktree-check", Stand: levels.StandOn}),
+		Sections: map[string]coconut.SectionSample{evidenceName: {}},
+	}
+	p := part(t, coconut.Assess(in, time.Time{}, now), evidenceName)
+	if p.Ran.Value != nil || p.Ran.Unmeasured == "" || p.Caught.Value != nil {
+		t.Errorf("ran = %+v, caught = %+v, want both unmeasured with a reason", p.Ran, p.Caught)
+	}
+}
+
 // Class: pure logic. At risk: a sample where some PRs were skipped looking fully measured.
 func TestAssessSectionPartialSampleNote(t *testing.T) {
 	in := coconut.Inputs{
 		Level:    level(40, nil, levelreport.Component{Name: "worktree-check", Stand: levels.StandOn}),
-		Sections: map[string]coconut.SectionSample{"evidence": {Judged: 3, Skipped: 2}, "no-issue": {Judged: 3}},
+		Sections: map[string]coconut.SectionSample{evidenceName: {Judged: 3, Skipped: 2}, "no-issue": {Judged: 3}},
 	}
 	rep := coconut.Assess(in, time.Time{}, now)
-	if got := part(t, rep, "evidence").Note; !strings.Contains(got, "2 skipped") {
+	if got := part(t, rep, evidenceName).Note; !strings.Contains(got, "2 skipped") {
 		t.Errorf("note = %q, want it to count the 2 skipped PRs", got)
 	}
 	if got := part(t, rep, "no-issue").Note; got != "" {

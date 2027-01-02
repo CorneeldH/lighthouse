@@ -4,6 +4,7 @@
 package coconut
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -27,7 +28,7 @@ type Measure struct {
 	Unmeasured string `json:"unmeasured,omitempty"`
 }
 
-// Candidate is one merged PR whose section or test a sample found form-only or red.
+// Candidate is one merged PR whose section or test a sample found form-only.
 type Candidate struct {
 	PR     int    `json:"pr"`
 	Reason string `json:"reason"`
@@ -117,6 +118,7 @@ const (
 	reasonNoCount      = "no count in the log report"
 	reasonSkillCaught  = "a skill has no catch of its own"
 	reasonSkillCost    = "no tokens per skill are recorded"
+	reasonNoneJudged   = "no PR judged in the sample"
 	reasonNotSampled   = "not sampled: no sample of this section in the period"
 	reasonPartCost     = "no tokens per part are recorded"
 	reasonMutants      = "mutants wait for #1264"
@@ -242,8 +244,9 @@ func assessSections(in Inputs) []Part {
 		switch {
 		case !ok:
 			p.Ran, p.Caught = unmeasured(reasonNotSampled), unmeasured(reasonNotSampled)
-		case s.Unmeasured != "":
-			p.Ran, p.Caught = unmeasured(s.Unmeasured), unmeasured(s.Unmeasured)
+		case s.Unmeasured != "" || s.Judged == 0:
+			reason := cmp.Or(s.Unmeasured, reasonNoneJudged)
+			p.Ran, p.Caught = unmeasured(reason), unmeasured(reason)
 		default:
 			p.Ran, p.Caught, p.Candidates = measured(s.Judged), measured(len(s.FormOnly)), s.FormOnly
 			if s.Skipped > 0 {

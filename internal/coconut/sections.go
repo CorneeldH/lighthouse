@@ -77,12 +77,16 @@ func SampleSection(kind SectionKind, prs []forge.PRSummary, max int) []forge.PRS
 	return PickSample(eligible, max)
 }
 
-// WithFragments reads the added fragments of every PR through read and keeps the PRs that added
-// at least one. A PR whose fragments cannot be read is skipped and counted in skipped, never
-// treated as one without a fragment; the caller reports "N skipped".
-func WithFragments(ctx context.Context, prs []forge.PRSummary, read func(ctx context.Context, pr int) ([]string, error)) (eligible []forge.PRSummary, fragments map[int][]string, skipped int) {
+// WithFragments walks prs newest merge first and reads the added fragments of each through read,
+// until max PRs that added at least one are found; later PRs are not read, so a period of many
+// PRs costs about max reads, not one per PR. A PR whose fragments cannot be read is skipped and
+// counted in skipped, never treated as one without a fragment; the caller reports "N skipped".
+func WithFragments(ctx context.Context, prs []forge.PRSummary, max int, read func(ctx context.Context, pr int) ([]string, error)) (eligible []forge.PRSummary, fragments map[int][]string, skipped int) {
 	fragments = map[int][]string{}
-	for _, pr := range prs {
+	for _, pr := range PickSample(prs, len(prs)) { // the whole set in sample order: newest first
+		if len(eligible) >= max {
+			break
+		}
 		frs, err := read(ctx, pr.Number)
 		if err != nil {
 			skipped++
