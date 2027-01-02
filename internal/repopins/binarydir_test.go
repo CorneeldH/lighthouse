@@ -40,6 +40,23 @@ func TestUpgradeUnitWritesWhereItRuns(t *testing.T) {
 	}
 }
 
+// A production change that fails this test: dropping from the serve unit the PATH that finds
+// claude, the writable temporary directory or the writable ~/.claude, so a backlog judgment that
+// serve starts (#439) cannot run its judge under the hardening.
+func TestServeUnitCanRunTheJudge(t *testing.T) {
+	unit := read(t, "deploy", "systemd", "lighthouse.service")
+	for _, want := range []string{
+		"Environment=PATH=%h/.local/bin:",
+		"RuntimeDirectory=lighthouse",
+		"Environment=TMPDIR=%t/lighthouse",
+		"-%h/.claude -%h/.claude.json",
+	} {
+		if !strings.Contains(unit, want) {
+			t.Errorf("lighthouse.service lacks %q", want)
+		}
+	}
+}
+
 // A production change that fails this test: dropping the note that `go install` writes to
 // GOPATH/bin, or the GOBIN that puts it in the one directory.
 func TestInstallNamesGoInstallDirSeparately(t *testing.T) {

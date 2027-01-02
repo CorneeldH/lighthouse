@@ -1,6 +1,203 @@
 {
   "components": {
     "schemas": {
+      "BacklogFit": {
+        "additionalProperties": false,
+        "properties": {
+          "basis": {
+            "type": "string"
+          },
+          "issue": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "milestone": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "issue",
+          "milestone",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "BacklogGroup": {
+        "additionalProperties": false,
+        "properties": {
+          "issues": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "issues",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "BacklogJudgeRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "repo": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo"
+        ],
+        "type": "object"
+      },
+      "BacklogJudgeStarted": {
+        "additionalProperties": false,
+        "properties": {
+          "running": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "running"
+        ],
+        "type": "object"
+      },
+      "BacklogNewMilestone": {
+        "additionalProperties": false,
+        "properties": {
+          "issues": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "issues",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "BacklogObsolete": {
+        "additionalProperties": false,
+        "properties": {
+          "issue": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "issue",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "BacklogReport": {
+        "additionalProperties": false,
+        "properties": {
+          "generated_at": {
+            "type": "string"
+          },
+          "last_error": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "running": {
+            "type": "boolean"
+          },
+          "suggestions": {
+            "$ref": "#/components/schemas/BacklogSuggestions"
+          }
+        },
+        "required": [
+          "repo",
+          "generated_at",
+          "running",
+          "last_error",
+          "suggestions"
+        ],
+        "type": "object"
+      },
+      "BacklogSuggestions": {
+        "additionalProperties": false,
+        "properties": {
+          "fits": {
+            "items": {
+              "$ref": "#/components/schemas/BacklogFit"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/BacklogGroup"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "new_milestones": {
+            "items": {
+              "$ref": "#/components/schemas/BacklogNewMilestone"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "obsolete": {
+            "items": {
+              "$ref": "#/components/schemas/BacklogObsolete"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "groups",
+          "fits",
+          "new_milestones",
+          "obsolete"
+        ],
+        "type": "object"
+      },
       "Block": {
         "additionalProperties": false,
         "properties": {
@@ -3313,6 +3510,164 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/backlog/judge": {
+      "post": {
+        "operationId": "post-backlog-judge",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BacklogJudgeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BacklogJudgeStarted"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        }
+      }
+    },
+    "/api/backlog/suggestions": {
+      "get": {
+        "operationId": "get-backlog-suggestions",
+        "parameters": [
+          {
+            "description": "the repo as owner/name",
+            "explode": false,
+            "in": "query",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "description": "the repo as owner/name",
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BacklogReport"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
     "/api/brake/faults": {
       "get": {
         "operationId": "get-brake-faults",

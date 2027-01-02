@@ -23,6 +23,13 @@
 # ignores a directory that does not exist; without it a machine lacking one of the homes would
 # fail the first start with 226/NAMESPACE.
 #
+# Why PATH, RuntimeDirectory and ~/.claude: the backlog judgment that serve starts (#439) runs
+# `claude -p` in a temporary directory. A user unit gets the manager's PATH, without
+# ~/.local/bin where the claude installer puts claude; under ProtectSystem=strict /tmp is
+# read-only, so TMPDIR points at the RuntimeDirectory= that systemd creates writable (%t is
+# $XDG_RUNTIME_DIR); and claude writes its state in ~/.claude and ~/.claude.json, which
+# ReadWritePaths= keeps writable under ProtectHome=read-only.
+#
 # Install (details in docs/install.md): first download the release binary into ~/.local/bin/lighthouse
 # (it carries the web UI), then fetch this unit for the same tag:
 #   mkdir -p ~/.config/systemd/user
@@ -40,14 +47,18 @@ Description=lighthouse — development chain server
 [Service]
 Type=exec
 EnvironmentFile=-%h/.config/lighthouse/forge.env
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=TMPDIR=%t/lighthouse
 ExecStart=%h/.local/bin/lighthouse serve --db %S/lighthouse/lighthouse.db
 StateDirectory=lighthouse
 StateDirectoryMode=0700
+RuntimeDirectory=lighthouse
+RuntimeDirectoryMode=0700
 Restart=on-failure
 RestartSec=5
 ProtectSystem=strict
 ProtectHome=read-only
-ReadWritePaths=-%h/.codex -%h/.codex-specreview
+ReadWritePaths=-%h/.codex -%h/.codex-specreview -%h/.claude -%h/.claude.json
 NoNewPrivileges=true
 StandardOutput=journal
 StandardError=journal
