@@ -24,8 +24,8 @@ zonder `go.mod`, zodra `[paths] architecture` staat.
 
 `lighthouse architecture check` telt woorden, geen regels. Een doc mag hoogstens 1000 woorden
 hebben (het systeemdoc), 5000 (een gebiedsdoc of deeldoc) of 7500 (`core`). Daarnaast mag een
-alinea hoogstens 150 woorden hebben. Tabellen en codeblokken tellen niet mee voor het
-alineamaximum, de front matter en het gegenereerde blok tellen nergens mee. Een lijstitem en een
+alinea hoogstens 150 woorden hebben. Tabellen, codeblokken, de front matter en het gegenereerde
+blok tellen nergens mee. Een lijstitem en een
 genest lijstitem zijn elk een eigen alinea.
 
 De melding vraagt het doc in te korten of te splitsen, en de alinea in twee te delen. Een doc
@@ -37,7 +37,9 @@ door alinea's samen te voegen. Een doc splitsen:
    geen sleutels.
 3. Verplaats de tekst naar het deeldoc.
 4. Link vanuit het hoofddoc naar het deeldoc; het hoofddoc blijft de ingang.
-5. Draai `go run ./cmd/lighthouse architecture check` (of `lighthouse architecture check`).
+5. Voeg het pad van het deeldoc toe aan `except` van `[[map.cover]]` (kind `area`) in
+   `lighthouse.toml`, anders wordt het een verplicht catalogus-id `area:<gebied>-<onderwerp>`.
+6. Draai `go run ./cmd/lighthouse architecture check` (of `lighthouse architecture check`).
 
 In een andere repo dan lighthouse zelf geeft een overschrijding in deze release een waarschuwing
 (`warning:` op stderr) en geen fout.
