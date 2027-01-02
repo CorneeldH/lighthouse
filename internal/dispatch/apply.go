@@ -39,6 +39,12 @@ type Env struct {
 	// MemoryMaxGB is host.toml [dispatch] memory_max_gb, handed to the target in the carrier of a
 	// run; 0 passes none.
 	MemoryMaxGB int
+	// OtelEndpoint is the OTLP/HTTP endpoint of the local collector a locally started run
+	// exports to (#823); "" is off. The tick sets it only for the local workplace.
+	OtelEndpoint string
+	// UserClaudeSettings is the path of the user's Claude settings file, read for their own
+	// OTEL_RESOURCE_ATTRIBUTES; "" is ~/.claude/settings.json.
+	UserClaudeSettings string
 	// ScheduledJob is the job of schedule in repo with the scheduled.Env it runs in (Dir
 	// empty); a scheduled start needs it. Its Run runs git in the workplace.
 	ScheduledJob func(repo, schedule string) (scheduled.Job, scheduled.Env, error)
@@ -1027,6 +1033,8 @@ func (ap applier) launchStart(ctx context.Context, a Action, res *Result, p star
 		spec.PermissionMode = ""
 		ap.measureInvestigation(ctx, a, p.w, p.ws, run.ID)
 	}
+	spec.SettingsFile, spec.Traceparent = ap.otelLaunch(ctx, otelRun{RunID: run.ID, Session: session, Repo: a.Repo,
+		Issue: a.Issue, Prompt: prompt, Node: a.Node, Native: a.Native})
 	outcome, reason, err := workplace.Launch(ctx, env.DB, p.w, run.ID, a.Branch, spec, now)
 	switch outcome {
 	case workplace.Accepted:
