@@ -136,6 +136,8 @@ uses (`lighthouse.toml`, `host.toml`).
   documents as one line (`direction: 3 documents present`); `[init] dependabot = false` declines
   the seeding, also over an existing file, `internal/initcmd/dependabot_test.go:TestInitDependabotOffLeavesExistingFile`,
   `internal/initcmd/direction_test.go:TestUpgradeNoChangesIsQuiet`.
+  `--upgrade` never edits an existing strategy: one that lacks the *deliberately open* heading gets
+  one line, `direction: <path> lacks ## <heading>; see docs/richting.md`.
 - **Sensitive-refs seed.** With `sensitive-refs` named `on` in `[components]` (off at every level), init seeds `.sensitive-refs.toml` once like `.gitleaks.toml` (an existing file is the project's), keeps the `sensitive-refs` call in the pre-push block (`secretscan.Render`) and installs the workflow, `internal/initcmd/prepushhook_test.go`.
 - **Glossary template.** On the levels where the component `glossary` is on (`standard`, `strict`;
   off on `light`) init seeds `pack/core/templates/glossary.md` at `[paths] glossary`. The template
