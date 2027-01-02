@@ -57,8 +57,8 @@ func TestSkillUsageSumsToSession(t *testing.T) {
 			t.Errorf("%+v kind = %q, want %q", k, u.CostKind, want)
 		}
 	}
-	if len(got) != 6 {
-		t.Errorf("keys = %d, want 6", len(got))
+	if len(got) != 7 {
+		t.Errorf("keys = %d, want 7", len(got))
 	}
 }
 
