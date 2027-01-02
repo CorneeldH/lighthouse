@@ -28,6 +28,7 @@ uv run --script .lighthouse/scripts/demo_video/demo_video.py <opdracht> <videoma
 |---|---|
 | `check` | Controleert `story.md` en `record.py` |
 | `voice` | Maakt de stem; `--estimate` toont alleen de kosten |
+| `voices` | Toont de stemmen van het account: naam, soort en ID, gescheiden door tabs |
 | `record` | Neemt de delen op; `--part <sleutel>` (herhaalbaar) neemt één deel opnieuw op |
 | `build` | Monteert alles naar `output/`; `--silent` maakt een video zonder stem |
 | `verify` | Controleert het resultaat tegen de regels |
@@ -52,8 +53,28 @@ korter dan 8 tekens (regel `geen bruikbare sleutel`) is het ook exit 2, maar dan
 sleutel die niet is gescand: herstel eerst de sleutel. Ontbreekt `output/` of is een bestand niet
 te lezen, dan exit 3.
 
-Instellingen in `lighthouse.toml`: `demo_video.dir` (standaard `demo-videos`), `demo_video.voice_id`
-en `demo_video.model_id`.
+Instellingen in `lighthouse.toml`: `demo_video.dir` (standaard `demo-videos`), `demo_video.voice`,
+`demo_video.voice_id` en `demo_video.model_id`.
+
+### De stem kiezen
+
+De standaardstem is Bart. `voices` toont welke stemmen het account heeft en `voice` meldt met een
+regel `stem: <naam> (<id>)` welke het gebruikt. Een stem op naam opzoeken vraagt een sleutel met het
+ElevenLabs-recht `voices_read`; heeft de sleutel dat niet, dan is het exit 3. Alleen een naam heeft
+dat recht nodig: Bart en een ID van 20 tekens werken zonder.
+
+Een stem leg je vast in `lighthouse.toml`, als naam of als ID:
+
+```toml
+[demo_video]
+voice = "<naam>"
+# of
+voice_id = "<id>"
+```
+
+`voice` wint van `voice_id`. Is een naam onbekend of dubbelzinnig, dan stopt `voice` met exit 1, somt
+de kandidaten op als `naam (soort) — id` en besteedt geen credits. Een gekloonde stem hoort bij één
+account en is daarom niet de standaard van het pack: elke repo kiest de zijne.
 
 ## Delen
 
@@ -68,7 +89,7 @@ de skill publiceert nooit uit zichzelf.
 Elke terugval heeft een naam en komt in de uitvoer en in `report.md`; de engine kiest er nooit stil
 een. Zonder sleutel maakt `voice` de stand "stil, geen sleutel" en eindigt met exit 0; `build` maakt
 dan een video zonder stem met ondertitels. Een weigering of storing van ElevenLabs (401, 402, 403,
-429, 5xx, geen verbinding) is exit 3 en laat de al gemaakte audio in de cache. De volledige tabel
+429, 5xx, geen verbinding) is exit 3 en laat de al gemaakte audio in de cache. Een sleutel zonder `voices_read` geeft bij een stemnaam ook exit 3, een onbekende of dubbelzinnige naam exit 1. De volledige tabel
 met alle gevallen staat in [fallbacks.md](../pack/demo-video/skills/demo-video/references/fallbacks.md).
 
 ## Veroudering

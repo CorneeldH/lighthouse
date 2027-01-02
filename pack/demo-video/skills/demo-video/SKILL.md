@@ -28,7 +28,8 @@ Configuration, read with `lighthouse config <key>`:
 | Key | Default | Meaning |
 |---|---|---|
 | `demo_video.dir` | `demo-videos` | The directory with one folder per video, `<demo_video.dir>/<YYMMDD_topic>/` |
-| `demo_video.voice_id` | `gCJROUe9eMZaWlhNj1z0` | The ElevenLabs voice (Bart) |
+| `demo_video.voice` | none | The ElevenLabs voice by name or ID; a name needs a key with the right `voices_read`. Wins over `demo_video.voice_id` |
+| `demo_video.voice_id` | `gCJROUe9eMZaWlhNj1z0` | The ElevenLabs voice by ID (Bart); used when `demo_video.voice` is not set |
 | `demo_video.model_id` | `eleven_v4` | The ElevenLabs model; also `eleven_v3` or `eleven_multilingual_v2` |
 
 The ElevenLabs key is never configuration: `voice` reads `ELEVENLABS_API_KEY`, else
@@ -53,7 +54,15 @@ through the same `check`.
 
 ### 3. Voice
 
-`voice --estimate` and report the characters and credits; then `voice`. Without a key, `voice`
+Before `voice --estimate`, put the choice to the user: "Bart, or a voice from the list of
+`voices`" (`voices` needs a key with the right `voices_read`; Bart and a voice ID need no such
+right). Do not depend on `AskUserQuestion`: ask in plain text. In a controller run, use the
+current configuration and report which voice was chosen. Once the user has chosen and given
+permission, record the name by setting `demo_video.voice` in `lighthouse.toml`. A cloned voice
+belongs to one account, so the name is a choice of this repo and not a pack default.
+
+`voice --estimate` and report the characters and credits (and the `stem: <name> (<id>)` line
+that `voice` prints); then `voice`. Without a key, `voice`
 records the silent state and exits 0: say so, do not hide it. On another exit read
 [references/fallbacks.md](references/fallbacks.md) and offer its choices; never switch to
 `--silent` yourself.
