@@ -687,3 +687,176 @@ func TestOfferOtelEnv_localInstallCreatedFileListed(t *testing.T) {
 		t.Errorf("files = %v", files)
 	}
 }
+
+const (
+	oeCodex         = ".codex/config.toml"
+	oeCodexRecord   = oeCodex + "#[otel]"
+	oeCodexQuestion = "Zet ook de [otel]-sectie voor Codex in .codex/config.toml?"
+	oeCodexEndpoint = "http://127.0.0.1:4318/v1/logs"
+	oeCodexBlock    = "[otel]\nexporter = { otlp-http = { endpoint = \"" + oeCodexEndpoint + "\", protocol = \"binary\" } }\n\n[otel.span_attributes]\n\"lighthouse.repo\" = \"o/r\"\n"
+	oeOtelHeader    = "[otel]"
+	oeUserOtel      = "[otel]\nexporter = \"none\"\nenvironment = \"user-marker-7f3a\"\n"
+)
+
+// Red when the Codex block holds anything of the user (attributes, endpoint), or lacks the local
+// endpoint or the repo, or the file is not listed as created.
+func TestOfferCodexOtel_writesLocalOnly(t *testing.T) {
+	r := newOE(t, "claude_env = false\n")
+	r.attrs = oeUserAttrs
+	r.endpoint = oeUserURL
+	if !r.offer(t, oeYes, nil) {
+		t.Error("wrote = false")
+	}
+	if strings.Count(r.out.String(), oeCodexQuestion) != 1 {
+		t.Errorf("question not asked once:\n%s", r.out.String())
+	}
+	got := read(t, r.root, oeCodex)
+	if got != oeCodexBlock {
+		t.Errorf("config.toml = %q, want %q", got, oeCodexBlock)
+	}
+	if strings.Contains(got, oeMarker) || strings.Contains(read(t, r.root, created.Path), oeMarker) {
+		t.Error("user data in a tracked file")
+	}
+	if got := r.collector(t).CodexEnv; got != hostconfig.On {
+		t.Errorf("codex_env = %v, want On", got)
+	}
+	c := recordsOf(t, r.root)
+	if c.OtelBlocks[oeCodexRecord] != otelenv.Fingerprint(oeCodexBlock) {
+		t.Errorf("records = %v", c.OtelBlocks)
+	}
+	if len(c.Files) != 1 || c.Files[0] != oeCodex {
+		t.Errorf("files = %v", c.Files)
+	}
+}
+
+// Red when the block is appended to a file that exists: the user's content must stay, and the file
+// is not init's to delete.
+func TestOfferCodexOtel_appendsToExistingFile(t *testing.T) {
+	r := newOE(t, "claude_env = false\n")
+	write(t, r.root, oeCodex, "model = \"x\"\n")
+	r.offer(t, oeYes, nil)
+	if got, want := read(t, r.root, oeCodex), "model = \"x\"\n\n"+oeCodexBlock; got != want {
+		t.Errorf("config.toml = %q, want %q", got, want)
+	}
+	if files := recordsOf(t, r.root).Files; len(files) != 0 {
+		t.Errorf("files = %v", files)
+	}
+}
+
+// Red when an [otel] section of the user is touched, recorded, or asked about.
+func TestOfferCodexOtel_existingOtelSectionUntouched(t *testing.T) {
+	r := newOE(t, "claude_env = false\n")
+	write(t, r.root, oeCodex, oeUserOtel)
+	r.offer(t, oeYes, nil)
+	if got := read(t, r.root, oeCodex); got != oeUserOtel {
+		t.Errorf("config.toml = %q", got)
+	}
+	if _, has := recordsOf(t, r.root).OtelBlocks[oeCodexRecord]; has {
+		t.Error("record written")
+	}
+	if strings.Contains(r.out.String(), oeCodexQuestion) {
+		t.Error("asked although [otel] exists")
+	}
+	if !strings.Contains(r.err.String(), "note: "+oeCodex+" heeft al een [otel]") {
+		t.Errorf("no note:\n%s", r.err.String())
+	}
+}
+
+// Red when --yes answers the Codex question: a project-local config is not written unasked.
+func TestOfferCodexOtel_yesFlagSkips(t *testing.T) {
+	r := newOE(t, "claude_env = false\n")
+	r.offer(t, "", yes)
+	wantNoFile(t, r.root, oeCodex)
+	if got := r.collector(t).CodexEnv; got != hostconfig.Unset {
+		t.Errorf("codex_env = %v, want Unset", got)
+	}
+}
+
+// Red when --upgrade asks or writes the Codex block without a record.
+func TestOfferCodexOtel_upgradeDoesNothing(t *testing.T) {
+	r := newOE(t, "claude_env = false\n")
+	r.offer(t, oeYes, func(o *Options) { o.Upgrade = true })
+	wantNoFile(t, r.root, oeCodex)
+	if strings.Contains(r.out.String(), oeCodexQuestion) {
+		t.Error("asked on --upgrade")
+	}
+}
+
+// Red when n is not remembered (codex_env = false) or writes the file.
+func TestOfferCodexOtel_declineRecorded(t *testing.T) {
+	r := newOE(t, "claude_env = false\n")
+	r.offer(t, "n\n", nil)
+	if got := r.collector(t).CodexEnv; got != hostconfig.Off {
+		t.Errorf("codex_env = %v, want Off", got)
+	}
+	wantNoFile(t, r.root, oeCodex)
+	r.out.Reset()
+	r.offer(t, oeYes, nil)
+	if strings.Contains(r.out.String(), oeCodexQuestion) {
+		t.Error("asked again after n")
+	}
+	wantNoFile(t, r.root, oeCodex)
+}
+
+// Red when a second run writes the block again, or when the Codex record makes the Claude part
+// lose its records (or the reverse): both land in one created.toml.
+func TestOfferCodexOtel_withClaudeKeepsBothRecords(t *testing.T) {
+	r := newOE(t, "")
+	r.offer(t, "y\ny\n", nil)
+	want := sharedRecords()
+	want[oeCodexRecord] = otelenv.Fingerprint(oeCodexBlock)
+	if got := recordsOf(t, r.root).OtelBlocks; !maps.Equal(got, want) {
+		t.Errorf("records = %v, want %v", got, want)
+	}
+	before := read(t, r.root, oeCodex)
+	if r.offer(t, "y\ny\n", nil) {
+		t.Error("second run wrote")
+	}
+	if read(t, r.root, oeCodex) != before {
+		t.Error("block written twice")
+	}
+}
+
+// Red when a record already in created.toml (the user deleted the block by hand) is asked again.
+func TestOfferCodexOtel_recordSuppressesQuestion(t *testing.T) {
+	r := newOE(t, "claude_env = false\n")
+	writeRecords(t, r.root, map[string]string{oeCodexRecord: otelenv.Fingerprint(oeCodexBlock)})
+	r.offer(t, oeYes, nil)
+	if strings.Contains(r.out.String(), oeCodexQuestion) {
+		t.Error("asked despite a record")
+	}
+	wantNoFile(t, r.root, oeCodex)
+}
+
+// Red when otelSpan stops at a sub-table of [otel] instead of taking it along.
+func TestOtelSpan_includesSubtables(t *testing.T) {
+	content := "a = 1\n\n[otel]\nx = 1\n\n[otel.span_attributes]\ny = 2\n\n[otel.tracestate.foo]\nz = 3\n\n[other]\nw = 4\n"
+	start, end, ok := otelSpan(content)
+	if !ok {
+		t.Fatal("no span")
+	}
+	want := "[otel]\nx = 1\n\n[otel.span_attributes]\ny = 2\n\n[otel.tracestate.foo]\nz = 3\n"
+	if got := content[start:end]; got != want {
+		t.Errorf("span = %q, want %q", got, want)
+	}
+}
+
+// Red when otelSpan runs into a table that only starts with the letters otel, or into the next
+// table, or misses the end of a file without a final newline.
+func TestOtelSpan_stopsAtOtherTable(t *testing.T) {
+	for name, tc := range map[string]struct{ content, want string }{
+		"other table":  {"[otel]\nx = 1\n\n[otelx]\ny = 2\n", "[otel]\nx = 1\n"},
+		"no newline":   {"[other]\na = 1\n[otel]\nx = 1", "[otel]\nx = 1"},
+		"comment head": {"[otel] # mine\nx = 1\n[m]\n", "[otel] # mine\nx = 1\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			start, end, ok := otelSpan(tc.content)
+			if !ok || tc.content[start:end] != tc.want {
+				t.Errorf("span = %q (ok %v), want %q", tc.content[start:end], ok, tc.want)
+			}
+		})
+	}
+	if _, _, ok := otelSpan("[otelx]\na = 1\n"); ok {
+		t.Error("span found without [otel]")
+	}
+}
