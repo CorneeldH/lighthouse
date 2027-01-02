@@ -19,6 +19,7 @@ import {
 import type { Scenario } from './fake-github.ts'
 import { expect, PLANNED, test } from './fixtures.ts'
 import { expectRegions, openStripBlock, openView, type PrioritiesView, STRIP_BLOCKS, TAB_HASH, type TabName } from './regions.ts'
+import { mockDirection, openCourseDetails } from './direction-fixture.ts'
 import { mockSteer, openSteerEntries } from './steer-fixture.ts'
 
 const VIEWPORTS = [
@@ -34,7 +35,7 @@ const REFLOW_VIEWPORT = { width: 320, height: 800 }
 // The touch project runs the coarse-pointer target sizes.
 const isTouch = (testInfo: { project: { name: string } }) => testInfo.project.name === 'touch'
 
-// Every tab with content: the planned issues of Priorities plus a question and a returned issue.
+// Every tab with content: the planned issues of Intent plus a question and a returned issue.
 const SEEDED: Scenario = {
   ...PLANNED,
   issues: [
@@ -63,12 +64,12 @@ async function atViewports(page: Page, tab: TabName, check: () => Promise<Findin
   return all
 }
 
-// Every tab, and beside the default Dependencies view of Priorities its Status view and its
+// Every tab, and beside the default Dependencies view of Intent its Status view and its
 // Milestones view in priority mode (the one with the move buttons).
 const SCENARIOS: Array<{ tab: TabName; view?: PrioritiesView }> = [
   ...(Object.keys(TAB_HASH) as TabName[]).map((tab) => ({ tab })),
-  { tab: 'priorities', view: 'status' },
-  { tab: 'priorities', view: 'milestones-priority' },
+  { tab: 'intent', view: 'status' },
+  { tab: 'intent', view: 'milestones-priority' },
 ]
 
 for (const { tab, view } of SCENARIOS) {
@@ -81,12 +82,14 @@ for (const { tab, view } of SCENARIOS) {
       const url = await lighthouse.start({ token: true, cache: 'fresh', telemetry: true })
       await setTheme(page, theme)
       await mockSteer(page)
+      await mockDirection(page)
       await page.goto(`${url}/${TAB_HASH[tab]}`)
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
       const pointer = await page.evaluate(() => matchMedia('(pointer: coarse)').matches)
       expect(pointer, '[UI-13] the touch project must have a coarse pointer, the mouse project not').toBe(coarse)
       await openView(page, view)
       if (tab === 'steer') await openSteerEntries(page)
+      if (tab === 'intent') await openCourseDetails(page)
       const ctx = { tab, theme, coarse, view }
 
       expectClean(await atViewports(page, tab, () => clickTargets(page, coarse), view), ctx, '[UI-13] target size')
@@ -334,9 +337,10 @@ for (const theme of THEMES) {
     github.set(MANY_MILESTONES)
     const url = await lighthouse.start({ token: true, cache: 'fresh', telemetry: true })
     await setTheme(page, theme)
-    await page.goto(`${url}/${TAB_HASH.priorities}`)
+    await mockDirection(page)
+    await page.goto(`${url}/${TAB_HASH.intent}`)
     await openView(page, 'status')
-    const ctx = { tab: 'priorities' as TabName, theme, coarse, view: 'status' as PrioritiesView }
+    const ctx = { tab: 'intent' as TabName, theme, coarse, view: 'status' as PrioritiesView }
 
     // Six milestones plus Without milestone: seven options, so one trigger and no chip row.
     await expect(page.getByRole('group', { name: 'Milestone filter', exact: true })).toHaveCount(0)
@@ -379,9 +383,10 @@ for (const theme of THEMES) {
     const url = await lighthouse.start({ token: true, cache: 'fresh', telemetry: true })
     await setTheme(page, theme)
     // The Dependencies view, the first one: Status has no legend, its columns name the state.
-    await page.goto(`${url}/${TAB_HASH.priorities}`)
+    await mockDirection(page)
+    await page.goto(`${url}/${TAB_HASH.intent}`)
     await expect(page.getByTestId('view-deps')).toBeVisible()
-    const ctx = { tab: 'priorities' as TabName, theme, coarse }
+    const ctx = { tab: 'intent' as TabName, theme, coarse }
     const legend = page.getByRole('list', { name: 'Legend' })
     const width = async () => (await legend.boundingBox())?.width
     const before = await width()
@@ -430,9 +435,10 @@ for (const theme of THEMES) {
     github.set(PLANNED)
     const url = await lighthouse.start({ token: true, cache: 'fresh', telemetry: true })
     await setTheme(page, theme)
-    await page.goto(`${url}/${TAB_HASH.priorities}`)
+    await mockDirection(page)
+    await page.goto(`${url}/${TAB_HASH.intent}`)
     await expect(page.getByTestId('view-deps')).toBeVisible()
-    const ctx = { tab: 'priorities' as TabName, theme, coarse }
+    const ctx = { tab: 'intent' as TabName, theme, coarse }
     const field = page.getByRole('searchbox', { name: 'Search' })
 
     const box = await field.boundingBox()
